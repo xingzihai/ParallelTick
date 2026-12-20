@@ -1,0 +1,15 @@
+PT_CADENCE interval=20 checks=96 dispatch=true
+PT_GATE checks=256 easyBatches=0 hardDispatch=true
+PT_COLLISION frames=3 queries=9 staleRejected=2 orderMismatches=0
+PT_NAVIGATION searches=3 wallAvoided=true offRouteShortcut=true
+PT_QUIET isolatedBatches=0 settledBatches=0
+PT_WAVE checks=640 replacements=8 live=true reason=verified applied=992 submitted=177 fallback=0 rejected=944 throttled=1 bypass=0 faults=0 orderThreads=2 reused=0 direct=881 parallelUsed=111 directRepairs=492 parallelRepairs=0 fullChanges=452 localOnly=176 smallGroups=7 batches=12 late=30 invalid=36 cooldowns=1 maxContributors=2 completed=147 policy=adaptive
+PT_BATCH workers=2 batches=6 accepted=2 stale=4 queries=768 mismatches=0
+PT_PROFILE ParallelTick L4 | MC 1.20.1 forge 47.4.10 | mods=3 | live=true reason=verified applied=992 submitted=177 fallback=0 rejected=944 throttled=1 bypass=101 faults=0 orderThreads=2 reused=0 direct=881 parallelUsed=111 directRepairs=492 parallelRepairs=0 fullChanges=452 localOnly=176 smallGroups=7 batches=12 late=30 invalid=36 cooldowns=1 maxContributors=2 completed=147 policy=adaptive | ok n=4 mismatches=0 workers=2 | detail=ticks | profile=done ticks=20/20 avg=5.202ms p50=2.641ms p95=12.118ms p99=26.584ms shadow=off
+PT_EXPIRY ParallelTick L4 | MC 1.20.1 forge 47.4.10 | mods=3 | live=true reason=verified applied=992 submitted=177 fallback=0 rejected=944 throttled=1 bypass=101 faults=0 orderThreads=2 reused=0 direct=881 parallelUsed=111 directRepairs=492 parallelRepairs=0 fullChanges=452 localOnly=176 smallGroups=7 batches=12 late=30 invalid=36 cooldowns=1 maxContributors=2 completed=147 policy=adaptive | ok n=4 mismatches=0 workers=2 | detail=ticks | profile=done ticks=20/20 avg=0.974ms p50=0.882ms p95=1.466ms p99=1.583ms shadow=off
+PT_REDSTONE ticks=40 hopper=0 barrel=4 transferTicks=9,17,25,37 pistonExtendedAt8=true pistonRetractedAt16=true
+PT_LIVE calls=73 live=true reason=verified applied=1063 submitted=177 fallback=0 rejected=950 throttled=1 bypass=103 faults=0 orderThreads=2 reused=64 direct=888 parallelUsed=111 directRepairs=493 parallelRepairs=0 fullChanges=455 localOnly=176 smallGroups=7 batches=12 late=30 invalid=36 cooldowns=1 maxContributors=2 completed=147 policy=adaptive
+PT_DENSE ParallelTick L4 | MC 1.20.1 forge 47.4.10 | mods=3 | live=true reason=verified applied=1103 submitted=177 fallback=0 rejected=989 throttled=1 bypass=103 faults=0 orderThreads=2 reused=64 direct=928 parallelUsed=111 directRepairs=493 parallelRepairs=0 fullChanges=455 localOnly=176 smallGroups=7 batches=12 late=30 invalid=36 cooldowns=1 maxContributors=2 completed=147 policy=adaptive | ok n=4 mismatches=0 workers=2 | detail=ticks | profile=done ticks=20/20 avg=2.075ms p50=1.810ms p95=3.097ms p99=3.880ms shadow=off
+[00:42:00] [Server thread/INFO] [minecraft/GameTestServer]: All 11 required tests passed :)
+[00:42:00] [Server thread/INFO] [de.pa.fo.ParallelTick/]: ParallelTick L4 session closed
+BUILD SUCCESSFUL in 48s

@@ -1,6 +1,18 @@
 # 1.1 游戏内对照协议
 
-从项目根目录运行 `bash scripts/release-check.sh /path/to/server.jar results/unique`。需要 Linux、JDK 17、Python 3.10+、Gradle 开发依赖和自行取得的 1.20.1 Mojang 原版服务端包。有完整缓存可在末尾追加 --offline。脚本校验输入，创建独立目录，使用游戏测试入口，完全不读取玩家存档。单独运行原版可用 `bash vanilla-bench/run.sh /path/to/server.jar results-new`。
+从项目根目录运行 `bash scripts/release-check.sh /path/to/server.jar results/unique`。需要 Linux、JDK 17、Python 3.10+、Gradle 开发依赖和自行取得的 1.20.1 Mojang 原版服务端包。有完整缓存可在末尾追加 --offline。脚本校验输入，创建独立目录，使用游戏测试入口，完全不读取玩家存档。单独运行旧版五场景原版组可用 `bash vanilla-bench/run.sh /path/to/server.jar results-new`。
+
+## Alpha 4 七场景协议
+
+`scripts/scale.py` 依次在临时副本启动原版、Alpha 3、Alpha 4 和反转窗口顺序的 Alpha 4。新测量不复用以前的原版结果。Alpha 3 通过恢复 bench/prior/a3 中三个已校验的排序源文件和版本号重建。新协议只替换测试场景、轨迹、计时、标识及窗口顺序，临时副本不会替换安装包。两版分别比较同版串行 S 和自适应 P。
+
+- 原版每场景 4 窗。Alpha 3 与第一轮 Alpha 4 用 SPPS PSSP，第二轮 Alpha 4 用 PSSP SPPS。每条路径先预热 640 刻，村民场景为 1,920 刻。每窗再预热 128 刻，计时 384 刻。CPU 与内存参数见下文。两轮合并时先合并原始刻，再按最近秩计算分位数。
+- 保留 villagers、fixed、churn、crowd。turn256、turn384、turn512 分别放置 225、353、481 个盔甲架及 32 名关闭自主 AI 的村民。每名村民每刻沿 X 轴前进三个位置并循环回绕，同一区段中所有其他对象均为候选。PTSTEPS 测量重放函数，含移动、身份验证、32 次感知与参考顺序断言。PTNS 测量整刻，已经包含该函数的工作。
+- `scripts/scale_report.py` 复核日志、精确采样量、调度记账、两线程实际采用和轻负载零提交。summary.csv 包含每轮和合并结果，windows.csv 对应原始独立计时窗口，pairs.csv 为相邻窗口自适应相对串行的百分比变化。合并行不可再次计入样本量。功能验收和性能采样分开运行。
+- `python3 -B scripts/crossover.py results/comparison` 在另一个独立临时副本里保留相同的触发位置和观察者输入，把 Alpha 3 的排序实现放入单独的命名空间，共用同一个注入标记。测试入口分别选择上版 A 或本版 B。每次切换都会关闭两个会话，再为本窗口新建一个双工作线程会话。每个场景同一世界、同一批实体。两版先各预热一次，再按 ABBA BAAB 重复三轮。每窗新预热 32 刻再测 128 刻。每组每版本共 1,536 刻。窗口短，容易受预热、后台负载和 GC 干扰。该测试副本仅供开发，不会打包。用 `python3 -B scripts/crossover.py results/comparison --create results/cross` 提取结果。
+- `bash scripts/rank-check.sh` 把两版排序实现在同一 JVM 的同一线程交替运行。对上述五个移动场景预先构造 16 帧距离键，逐对象比对 Java 稳定排序。先预热 6 对，再测 12 对，交替谁先运行。每窗 4,096 次旧序验证及必要的重排。CPU 计时不含坐标读取、感知、快照、线程调度和世界操作。
+
+## Alpha 1 至 3 历史短测
 
 1. 原版组直接在原版 GameTestServer 中运行。1.0 组由冻结源码重新编译，在同版本 Forge 开发环境下运行。每种独立启动一次。三次正式归档的 alpha 短测 使用同一对原版和 1.0 基准。每次 alpha 都独立启动一个 JVM，在其中交错运行只用主线程版本 S 与自适应版本 P，顺序 SPPS PSSP。每次切换重建优化会话和缓存。两种模式使用相同的局部排序和完整验证。
 2. 每组用 JDK 17、512 MiB 初始堆、1 GiB 上限、JVM 可见 4 个逻辑处理器、-Xbatch、种子 0、区块 (0,0)。每个场景每种策略先预热 640 刻，村民场景为 1,920 刻。随后四个窗口各额外预热 128 刻，计时 384 刻。共 1,536 个计时刻。每个 alpha 的四种比较口径合计 30,720 刻，三次短测共享两份基线，合计实际计时 61,440 刻，不含门槛调整前的试验和独立长测。
@@ -10,7 +22,7 @@
 
 ## 两种高频场景的长测
 
-`scripts/tail-check.py` 从 bench/prior 冻结的 Alpha 2 源码和当前工程复制到不同临时目录。脚本只改变 TickSeries 的场景列表、预热、窗口长度、窗口顺序和批次标识。每个构建独立启动一个 JVM，保留 159 和 479 个目标的每刻移动场景。每条路径先预热 1,024 刻，随后按 SPPS PSSP SPPS 交错。每窗再次预热 256 刻后计时 1,024 刻。各版本、各场景每条路径共有 6,144 个计时刻，196,608 次计时感知。每版每场景含两种路径及预热共 557,056 次逐对象比对。长测无单独原版组。不要把这组分位数与短测合并。
+`scripts/tail-check.py` 分别恢复 Alpha 2 和 Alpha 3 到不同临时目录。脚本只改变 TickSeries 的场景列表、预热、窗口长度、窗口顺序和批次标识。每个构建独立启动一个 JVM，保留 159 和 479 个目标的每刻移动场景。每条路径先预热 1,024 刻，随后按 SPPS PSSP SPPS 交错。每窗再次预热 256 刻后计时 1,024 刻。各版本、各场景每条路径共有 6,144 个计时刻，196,608 次计时感知。每版每场景含两种路径及预热共 557,056 次逐对象比对。长测无单独原版组。不要把这组分位数与短测合并。
 
 若需单独重跑长测，在工程根目录执行以下命令。输出目录应为新目录。已有完整缓存时第一条命令可以追加 --offline。
 
@@ -19,4 +31,4 @@ python3 -B scripts/tail-check.py results/long
 python3 -B scripts/tail-report.py results/long --create results/normalized
 ```
 
-归档的 pilot 子目录保留调整中等负载并行门槛前的短测和长测，两者与交付版分开。pilot 中的 alpha3 为内部试验构建，未作为安装包交付。它与交付版只在 LiveSort 的发批次条件和记账上有区别。可在独立源码副本中运行 `patch -p1 < bench/ungated.patch` 复原这一逻辑。重跑其长测后，给 tail-report.py 追加 --pilot。两组长测共享同一次 Alpha 2 对照，短测共享同一对原版和 1.0 对照。每个版本只启动一次进程，复测与试验之间有负载差异，不能将两个进程之间的全部时间变化归因于策略调整。
+归档的 pilot 子目录保留调整中等负载并行门槛前的短测和长测，两者与交付版分开。pilot 中的 alpha3 为内部试验构建，未作为安装包交付。它与交付版只在 LiveSort 的发批次条件和记账上有区别。可在 Alpha 3 原提交的独立源码副本中运行 `patch -p1 < bench/ungated.patch` 复原这一逻辑。重跑其长测后，给 tail-report.py 追加 --pilot。两组长测共享同一次 Alpha 2 对照，短测共享同一对原版和 1.0 对照。每个版本只启动一次进程，复测与试验之间有负载差异，不能将两个进程之间的全部时间变化归因于策略调整。

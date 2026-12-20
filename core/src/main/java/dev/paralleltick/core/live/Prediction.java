@@ -41,20 +41,37 @@ public final class Prediction {
                 repairs++;
                 return new Prediction(result, seen);
             }
-            // Always restart a failed repair in raw input order. Stable merges preserve ties.
-            int passes = 32 - Integer.numberOfLeadingZeros(n - 1);
+            // Always restart failed repairs from raw indices. Sort small runs
+            // by insertion before merging, avoiding three full passes over singleton runs.
+            final int run = 8;
+            int passes = Math.max(0, 32 - Integer.numberOfLeadingZeros(n - 1) - 3);
             short[] src = (passes & 1) == 0 ? result : buffer;
             short[] dest = src == result ? buffer : result;
-            for (short i = 0; i < n; i++) src[i] = i;
-            for (int width = 1; width < n; width <<= 1) {
+            for (int start = 0; start < n; start += run) {
+                int end = Math.min(n, start + run);
+                for (int i = start; i < end; i++) {
+                    int j = i;
+                    // Original indices are inserted in increasing order, so ties stay stable.
+                    while (j > start && Double.compare(keys[src[j - 1]], keys[i]) > 0) {
+                        src[j] = src[j - 1];
+                        j--;
+                    }
+                    src[j] = (short) i;
+                }
+            }
+            for (int width = run; width < n; width <<= 1) {
                 for (int start = 0; start < n; start += width * 2) {
                     int a = start, mid = Math.min(n, start + width), b = mid, end = Math.min(n, mid + width);
+                    if (mid == end || Double.compare(keys[src[mid - 1]], keys[src[mid]]) <= 0) {
+                        System.arraycopy(src, start, dest, start, end - start);
+                        continue;
+                    }
                     int k = start;
                     while (a < mid && b < end) {
                         dest[k++] = Double.compare(keys[src[a]], keys[src[b]]) <= 0 ? src[a++] : src[b++];
                     }
-                    while (a < mid) dest[k++] = src[a++];
-                    while (b < end) dest[k++] = src[b++];
+                    if (a < mid) System.arraycopy(src, a, dest, k, mid - a);
+                    else if (b < end) System.arraycopy(src, b, dest, k, end - b);
                 }
                 short[] swap = src;
                 src = dest;
@@ -64,7 +81,8 @@ public final class Prediction {
         }
 
         // Bounded insertion from a previous order, with the CURRENT raw index as tie-breaker.
-        // At most n comparisons ending a run and 2n moves even for reversed inputs.
+        // Budget counts displaced indices, including a whole arraycopy. Switch to
+        // binary search only on long shifts, without changing the 2n cutoff.
         private static boolean repair(double[] keys, short[] prior, short[] out) {
             int budget = 2 * out.length;
             out[0] = prior[0];
@@ -75,6 +93,20 @@ public final class Prediction {
                     if (budget-- == 0) return false;
                     out[j] = out[j - 1];
                     j--;
+                    if (i - j == 8 && j > 0 && after(keys, out[j - 1], next)) {
+                        int lo = 0, hi = j - 1;
+                        while (lo < hi) {
+                            int mid = (lo + hi) >>> 1;
+                            if (after(keys, out[mid], next)) hi = mid;
+                            else lo = mid + 1;
+                        }
+                        int shift = j - lo;
+                        if (shift > budget) return false;
+                        budget -= shift;
+                        System.arraycopy(out, lo, out, lo + 1, shift);
+                        j = lo;
+                        break;
+                    }
                 }
                 out[j] = next;
             }
@@ -90,5 +122,6 @@ public final class Prediction {
         return true;
     }
 
+    public int size() { return slots.length; }
     public int index(int rank) { return slots[rank]; }
 }

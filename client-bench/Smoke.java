@@ -136,6 +136,7 @@ public final class Smoke {
         private final int x, z;
         private int checks;
         private final long before = counter("parallelUsed");
+        private final long submitted = counter("submitted");
 
         Dense(ServerLevel level, int x, int z) {
             this.level = level;
@@ -166,7 +167,15 @@ public final class Smoke {
         }
 
         void verify(int tick) {
-            for (int i=0; i<villagers.size(); i+=4) {
+            if (tick == 128) {
+                check(counter("submitted") == submitted, "Unexpected speculation for cheap motion");
+                System.out.println("PTCLIENT easy=279 checks=3072 submitted=0");
+            }
+            if (tick >= 128) {
+                for (int i = 0; i < villagers.size(); i++) {
+                    villagers.get(i).setPos(x + 1 + 2 * ((i + tick * 3) & 7), 260, z + 2 + (i/8)*4);
+                }
+            } else for (int i=0; i<villagers.size(); i+=4) {
                 double shift = (tick & 1)==0 ? -0.25 : 0.25;
                 villagers.get(i).setPos(x + 1 + (i%8)*2 + shift, 260, z + 2 + (i/8)*4);
             }
@@ -186,7 +195,7 @@ public final class Smoke {
             long adopted = counter("parallelUsed") - before;
             System.out.println("PTCLIENT dense=279 checks=" + checks + " adopted=" + adopted +
                     " contributors=" + counter("maxContributors") + " faults=" + counter("faults"));
-            check(checks==24*128 && counter("faults")==0, "Dense fixture interrupted");
+            check(checks==24*256 && counter("faults")==0, "Dense fixture interrupted");
             if (Boolean.getBoolean("paralleltick.disableLive")) {
                 check(adopted==0 && counter("submitted")==0, "Disabled session dispatched work");
             } else {
@@ -231,7 +240,7 @@ public final class Smoke {
             if (verified == 96) dense = new Dense(level, x, z);
             if (dense != null) {
                 dense.verify(verified - 96);
-                if (verified == 223) {
+                if (verified == 351) {
                     dense.finish();
                     dense = null;
                     denseDone = true;

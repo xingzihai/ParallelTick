@@ -53,7 +53,7 @@ timeout 420s ./gradlew --no-daemon --console=plain "${flags[@]}" :forge-1.20.1:r
     exit 1
 }
 grep -E '^PTCLIENT |ParallelTick L4 session closed|ParallelTick [|] done frames=600/600|ThreadedAnvilChunkStorage: All dimensions are saved' "$out/client.log" > "$out/summary.txt"
-for event in 'PTCLIENT ready' 'PTCLIENT paused frames=30 stable=true' 'frames=600/600 gaps=[1-9]' 'PTCLIENT sensors=64 verified=' 'PTCLIENT dense=279 checks=3072 adopted=' 'ParallelTick L4 session closed' 'All dimensions are saved' 'PTCLIENT done'; do
+for event in 'PTCLIENT ready' 'PTCLIENT paused frames=30 stable=true' 'frames=600/600 gaps=[1-9]' 'PTCLIENT sensors=64 verified=' 'PTCLIENT easy=279 checks=3072 submitted=0' 'PTCLIENT dense=279 checks=6144 adopted=' 'ParallelTick L4 session closed' 'All dimensions are saved' 'PTCLIENT done'; do
     grep -qE "$event" "$out/summary.txt" || { echo "Missing $event in $out/client.log" >&2; exit 1; }
 done
 cat "$out/summary.txt"

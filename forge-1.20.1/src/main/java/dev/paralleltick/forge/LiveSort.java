@@ -39,6 +39,7 @@ public final class LiveSort {
     private PredictionPool.Frame frame;
     private long applied, submitted, fallback, rejected, dropped, bypass, failures;
     private long reused, direct, parallel, parallelRepairs, batches, late, invalid, cooldowns;
+    private long fullChanges, localOnly, smallGroups;
     private int lastTick, count, useful, badWaves, maxContributors, distinct, pause;
     private boolean attempted, inside, suspended;
 
@@ -48,7 +49,7 @@ public final class LiveSort {
         Prediction order;
         PredictionPool.Layout layout;
         PredictionPool.Job job;
-        int seen, lastChange;
+        int seen;
         boolean lastSortExpensive;
         Slot(ServerLevel world, LivingEntity entity) {
             observer = new WeakReference<>(entity);
@@ -92,6 +93,7 @@ public final class LiveSort {
                 + " orderThreads=" + (s.pool == null ? 0 : s.pool.activeWorkers())
                 + " reused=" + s.reused + " direct=" + s.direct + " parallelUsed=" + s.parallel
                 + " directRepairs=" + s.work.repairs() + " parallelRepairs=" + s.parallelRepairs
+                + " fullChanges=" + s.fullChanges + " localOnly=" + s.localOnly + " smallGroups=" + s.smallGroups
                 + " batches=" + s.batches + " late=" + s.late + " invalid=" + s.invalid
                 + " cooldowns=" + s.cooldowns + " maxContributors=" + s.maxContributors
                 + " completed=" + (s.pool == null ? 0 : s.pool.completed())
@@ -171,6 +173,7 @@ public final class LiveSort {
             slot = new Slot(level, observer);
             slots.put(id, slot);
         }
+        int interval = now - slot.seen;
         slot.seen = now;
         for (int i = 0; i < n; ++i) {
             LivingEntity candidate = list.get(i);
@@ -186,26 +189,27 @@ public final class LiveSort {
         }
 
         boolean dense = pool != null && n >= MIN_PARALLEL;
-        if (dense && (slot.layout == null || slot.layout.size() != n)) remember(slot, list);
         Prediction order = slot.order;
         PredictionPool.Job job = slot.job;
         slot.job = null;
         if (order != null && order.validFor(keys,n)) {
+            slot.lastSortExpensive = false;
             if (job != null) job.abandon();
             reused++;
         } else {
             if (order != null) rejected++;
-            if (dense && order != null) {
-                // Medium lists stay local unless the last invalidation was both
-                // recent and too expensive to repair. A cold sort is not evidence.
-                boolean heavy = n >= 256 || (slot.lastSortExpensive
-                        && Integer.compareUnsigned(now - slot.lastChange, 2) <= 0);
-                if (heavy && !attempted && pause == 0) {
+            boolean comparable = order != null && order.size() == n;
+            if (dense && comparable && !attempted && pause == 0) {
+                // A failed hint need not be expensive. Only predict peers after
+                // observing full sorts at the same size and a matching tick cadence.
+                if (slot.lastSortExpensive && (interval == 1 || interval == 20)) {
                     attempted = true;
-                    launch(level, observer, list, now);
+                    launch(level, observer, list, now, interval);
+                } else {
+                    localOnly++;
                 }
             }
-            boolean hadHint = order != null;
+            boolean staleLayout = false;
             boolean repaired;
             order = job == null ? null : job.poll();
             if (order != null && order.validFor(keys,n)) {
@@ -221,7 +225,7 @@ public final class LiveSort {
                     else invalid++;
                     // Relearn when a peer left the group, even if no permutation
                     // could be produced. Never retain live candidate references.
-                    if (order != null || job.missing()) remember(slot, list);
+                    staleLayout = order != null || job.missing();
                 }
                 long before = work.repairs();
                 order = work.rank(keys, n, slot.order);
@@ -229,8 +233,17 @@ public final class LiveSort {
                 if (!order.validFor(keys, n)) throw new IllegalStateException("Invalid local permutation");
                 direct++;
             }
-            slot.lastSortExpensive = hadHint && !repaired;
-            slot.lastChange = now;
+            // First sightings and size changes cannot tell us the cost of
+            // reordering a stable population. Do not allocate ID arrays for them.
+            slot.lastSortExpensive = comparable && !repaired;
+            if (slot.lastSortExpensive) {
+                fullChanges++;
+                if (dense && (staleLayout || slot.layout == null || slot.layout.size() != n)) {
+                    remember(slot, list);
+                }
+            } else if (staleLayout) {
+                slot.layout = null;
+            }
             slot.order = order;
         }
         for (int i = 0; i < n; ++i) scratch[i] = list.get(order.index(i));
@@ -248,16 +261,16 @@ public final class LiveSort {
         maxContributors = Math.max(maxContributors, distinct);
     }
 
-    private void launch(ServerLevel level, LivingEntity observer, List<LivingEntity> list, int now) {
+    private void launch(ServerLevel level, LivingEntity observer, List<LivingEntity> list, int now, int interval) {
         if (RenderBudget.shouldYield(server)) {
             dropped++;
             return;
         }
-        // The last access order approximates the next sensor order. Only hint at
-        // peers seen one tick ago or on the normal 20-tick sensing interval.
+        // Only include observers with demonstrated work at this cadence.
+        // The current observer was marked seen this tick and is excluded.
         for (Slot peer : slots.values()) {
             int age = now - peer.seen;
-            if ((age != 1 && age != 20) || !peer.level.refersTo(level)
+            if (age != interval || !peer.lastSortExpensive || !peer.level.refersTo(level)
                     || peer.layout == null || peer.layout.size() != list.size()) continue;
             LivingEntity entity = peer.observer.get();
             if (entity == null || entity.isRemoved() || entity.level() != level) continue;
@@ -265,6 +278,7 @@ public final class LiveSort {
             if (count == targets.length) break;
         }
         if (count < MIN_PEERS) {
+            smallGroups++;
             finishWave();
             return;
         }
@@ -286,6 +300,7 @@ public final class LiveSort {
         Arrays.fill(targets, kept, count, null);
         count = kept;
         if (count < MIN_PEERS) {
+            smallGroups++;
             finishWave();
             return;
         }

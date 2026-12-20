@@ -1,0 +1,302 @@
+package dev.paralleltick.forge;
+
+import dev.paralleltick.core.client.RenderBudget;
+import dev.paralleltick.core.live.Prediction;
+import dev.paralleltick.core.live.PredictionPool;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.animal.Cat;
+import net.minecraft.world.entity.animal.IronGolem;
+import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.sensing.NearestLivingEntitySensor;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.npc.Villager;
+
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+
+/** Single owner per logical server. No game object is reachable from a worker. */
+public final class LiveSort {
+    public interface Installed {}
+    private static final ThreadLocal<LiveSort> LOCAL = new ThreadLocal<>();
+    private static final int MIN = 64, MIN_PARALLEL = 128, MIN_PEERS = 8, MAX_OBSERVERS = 512;
+    private final MinecraftServer server;
+    private final PredictionPool pool;
+    private final String reason;
+    private final LinkedHashMap<Integer, Slot> slots = new LinkedHashMap<>(64, .75f, true);
+    private final double[] keys = new double[Prediction.LIMIT];
+    private final int[] ids = new int[Prediction.LIMIT];
+    private final LivingEntity[] scratch = new LivingEntity[Prediction.LIMIT];
+    private final Prediction.Workspace work = new Prediction.Workspace();
+    private final PredictionPool.Job[] jobs = new PredictionPool.Job[PredictionPool.MAX_JOBS];
+    private final Slot[] targets = new Slot[jobs.length];
+    private final long[] contributors = new long[8];
+    private PredictionPool.Frame frame;
+    private long applied, submitted, fallback, rejected, dropped, bypass, failures;
+    private long reused, direct, parallel, parallelRepairs, batches, late, invalid, cooldowns;
+    private int lastTick, count, useful, badWaves, maxContributors, distinct, pause;
+    private boolean attempted, inside, suspended;
+
+    private static final class Slot {
+        final WeakReference<LivingEntity> observer;
+        final WeakReference<ServerLevel> level;
+        Prediction order;
+        PredictionPool.Layout layout;
+        PredictionPool.Job job;
+        int seen, lastChange;
+        boolean lastSortExpensive;
+        Slot(ServerLevel world, LivingEntity entity) {
+            observer = new WeakReference<>(entity);
+            level = new WeakReference<>(world);
+        }
+    }
+
+    private LiveSort(MinecraftServer server, int workers, String veto) {
+        this.server = server;
+        if (veto == null && !Installed.class.isAssignableFrom(NearestLivingEntitySensor.class))
+            veto = "not-injected";
+        reason = veto == null ? "verified" : veto;
+        pool = veto == null && workers > 0 ? new PredictionPool(workers) : null;
+        lastTick = server.getTickCount();
+    }
+
+    static void start(MinecraftServer server, int workers, String veto) {
+        LiveSort previous = LOCAL.get();
+        if (previous != null) stop(previous.server);
+        LOCAL.set(new LiveSort(server, workers, veto));
+    }
+
+    static void stop(MinecraftServer server) {
+        LiveSort state = LOCAL.get();
+        if (state == null || state.server != server) return;
+        LOCAL.remove();
+        state.finishWave();
+        state.slots.clear();
+        if (state.pool != null) state.pool.close();
+    }
+
+    private boolean enabled() { return !suspended && reason.equals("verified"); }
+
+    public static String stats() {
+        LiveSort s = LOCAL.get();
+        if (s == null) return "live=false reason=inactive";
+        return "live=" + s.enabled() + " reason=" + (s.suspended ? "fault" : s.reason)
+                + " applied=" + s.applied + " submitted=" + s.submitted + " fallback=" + s.fallback
+                + " rejected=" + s.rejected + " throttled=" + s.dropped + " bypass=" + s.bypass
+                + " faults=" + (s.failures + (s.pool == null ? 0 : s.pool.failures()))
+                + " orderThreads=" + (s.pool == null ? 0 : s.pool.activeWorkers())
+                + " reused=" + s.reused + " direct=" + s.direct + " parallelUsed=" + s.parallel
+                + " directRepairs=" + s.work.repairs() + " parallelRepairs=" + s.parallelRepairs
+                + " batches=" + s.batches + " late=" + s.late + " invalid=" + s.invalid
+                + " cooldowns=" + s.cooldowns + " maxContributors=" + s.maxContributors
+                + " completed=" + (s.pool == null ? 0 : s.pool.completed())
+                + " policy=" + (!s.enabled() ? "off" : s.pool == null ? "serial" : "adaptive");
+    }
+
+    public static boolean apply(ServerLevel level, LivingEntity observer, List<LivingEntity> candidates) {
+        LiveSort s = LOCAL.get();
+        if (s == null || !s.enabled() || s.inside || level.getServer() != s.server) return false;
+        if (observer.getClass() != Villager.class || observer.level() != level || observer.isRemoved()
+                || candidates.getClass() != ArrayList.class || candidates.size() < MIN
+                || candidates.size() > Prediction.LIMIT) {
+            s.bypass++;
+            return false;
+        }
+        s.inside = true;
+        try {
+            if (!s.prepare(level, observer, candidates)) {
+                s.fallback++;
+                return false;
+            }
+        } catch (RuntimeException | LinkageError unexpected) {
+            // Nothing has been written yet. Only the original comparator can touch this list now.
+            s.failures++;
+            s.suspended = true;
+            s.finishWave();
+            if (s.pool != null) s.pool.close();
+            com.mojang.logging.LogUtils.getLogger().warn("Suspended ParallelTick ordering for this session", unexpected);
+            s.fallback++;
+            Arrays.fill(s.scratch, null);
+            return false;
+        } finally {
+            s.inside = false;
+        }
+        for (int i = 0; i < candidates.size(); ++i) {
+            candidates.set(i, s.scratch[i]);
+            s.scratch[i] = null;
+        }
+        s.applied++;
+        return true;
+    }
+
+    private void finishWave() {
+        if (frame != null) {
+            frame.cancel();
+            frame = null;
+            if (useful * 4 < count) {
+                if (++badWaves >= 3) {
+                    pause = 40;
+                    badWaves = 0;
+                    cooldowns++;
+                }
+            } else badWaves = 0;
+        }
+        for (int i = 0; i < count; ++i) {
+            targets[i].job = null;
+            targets[i] = null;
+            jobs[i] = null;
+        }
+        count = useful = distinct = 0;
+    }
+
+    private boolean prepare(ServerLevel level, LivingEntity observer, List<LivingEntity> list) {
+        int now = server.getTickCount();
+        if (now != lastTick) {
+            if (pause > 0) pause = Math.max(0, pause - Math.max(1, now - lastTick));
+            finishWave();
+            if (pool != null && pool.failures() != 0) throw new IllegalStateException("Prediction worker failed");
+            lastTick = now;
+            attempted = false;
+        }
+        int id = observer.getId(), n = list.size();
+        Slot slot = slots.get(id);
+        if (slot == null || !slot.observer.refersTo(observer) || !slot.level.refersTo(level)
+                || Integer.compareUnsigned(now - slot.seen, 200) > 0) {
+            if (slot == null && slots.size() >= MAX_OBSERVERS) slots.remove(slots.keySet().iterator().next());
+            slot = new Slot(level, observer);
+            slots.put(id, slot);
+        }
+        slot.seen = now;
+        for (int i = 0; i < n; ++i) {
+            LivingEntity candidate = list.get(i);
+            Class<?> type = candidate.getClass();
+            if (type != Villager.class && type != ArmorStand.class && type != ServerPlayer.class
+                    && type != Cat.class && type != IronGolem.class && type != Zombie.class) {
+                slot.lastSortExpensive = false;
+                slot.layout = null;
+                slot.order = null;
+                return false;
+            }
+            keys[i] = observer.distanceToSqr(candidate);
+        }
+
+        boolean dense = pool != null && n >= MIN_PARALLEL;
+        if (dense && (slot.layout == null || slot.layout.size() != n)) remember(slot, list);
+        Prediction order = slot.order;
+        PredictionPool.Job job = slot.job;
+        slot.job = null;
+        if (order != null && order.validFor(keys,n)) {
+            if (job != null) job.abandon();
+            reused++;
+        } else {
+            if (order != null) rejected++;
+            if (dense && order != null) {
+                // Medium lists stay local unless the last invalidation was both
+                // recent and too expensive to repair. A cold sort is not evidence.
+                boolean heavy = n >= 256 || (slot.lastSortExpensive
+                        && Integer.compareUnsigned(now - slot.lastChange, 2) <= 0);
+                if (heavy && !attempted && pause == 0) {
+                    attempted = true;
+                    launch(level, observer, list, now);
+                }
+            }
+            boolean hadHint = order != null;
+            boolean repaired;
+            order = job == null ? null : job.poll();
+            if (order != null && order.validFor(keys,n)) {
+                parallel++;
+                repaired = job.repaired();
+                if (repaired) parallelRepairs++;
+                useful++;
+                recordWorker(job.workerId());
+            } else {
+                if (job != null) {
+                    job.abandon();
+                    if (order == null) late++;
+                    else invalid++;
+                    // Relearn when a peer left the group, even if no permutation
+                    // could be produced. Never retain live candidate references.
+                    if (order != null || job.missing()) remember(slot, list);
+                }
+                long before = work.repairs();
+                order = work.rank(keys, n, slot.order);
+                repaired = work.repairs() != before;
+                if (!order.validFor(keys, n)) throw new IllegalStateException("Invalid local permutation");
+                direct++;
+            }
+            slot.lastSortExpensive = hadHint && !repaired;
+            slot.lastChange = now;
+            slot.order = order;
+        }
+        for (int i = 0; i < n; ++i) scratch[i] = list.get(order.index(i));
+        return true;
+    }
+
+    private void remember(Slot slot, List<LivingEntity> list) {
+        for (int i = 0; i < list.size(); i++) ids[i] = list.get(i).getId();
+        slot.layout = new PredictionPool.Layout(ids, list.size());
+    }
+
+    private void recordWorker(long id) {
+        for (int i = 0; i < distinct; i++) if (contributors[i] == id) return;
+        if (distinct < contributors.length) contributors[distinct++] = id;
+        maxContributors = Math.max(maxContributors, distinct);
+    }
+
+    private void launch(ServerLevel level, LivingEntity observer, List<LivingEntity> list, int now) {
+        if (RenderBudget.shouldYield(server)) {
+            dropped++;
+            return;
+        }
+        // The last access order approximates the next sensor order. Only hint at
+        // peers seen one tick ago or on the normal 20-tick sensing interval.
+        for (Slot peer : slots.values()) {
+            int age = now - peer.seen;
+            if ((age != 1 && age != 20) || !peer.level.refersTo(level)
+                    || peer.layout == null || peer.layout.size() != list.size()) continue;
+            LivingEntity entity = peer.observer.get();
+            if (entity == null || entity.isRemoved() || entity.level() != level) continue;
+            targets[count++] = peer;
+            if (count == targets.length) break;
+        }
+        if (count < MIN_PEERS) {
+            finishWave();
+            return;
+        }
+        var data = new PredictionPool.Frame(list.size()+1);
+        data.add(observer.getId(),observer.getX(),observer.getY(),observer.getZ());
+        for (int i = 0; i < list.size(); i++) {
+            LivingEntity e = list.get(i);
+            data.add(e.getId(),e.getX(),e.getY(),e.getZ());
+        }
+        // Do not enqueue peers in an unrelated cluster with the same list size.
+        int kept = 0;
+        for (int i = 0; i < count; i++) {
+            Slot peer = targets[i];
+            LivingEntity e = peer.observer.get();
+            if (e == null || !data.contains(e.getId())) continue;
+            targets[kept] = peer;
+            jobs[kept++] = new PredictionPool.Job(e.getId(), peer.layout, peer.order);
+        }
+        Arrays.fill(targets, kept, count, null);
+        count = kept;
+        if (count < MIN_PEERS) {
+            finishWave();
+            return;
+        }
+        if (!pool.submit(data,jobs,count)) {
+            dropped++;
+            finishWave();
+            return;
+        }
+        frame = data;
+        for (int i = 0; i < count; i++) targets[i].job = jobs[i];
+        batches++;
+        submitted += count;
+    }
+}

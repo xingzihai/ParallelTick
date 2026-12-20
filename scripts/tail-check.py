@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Long, independent paired tick runs against the frozen Alpha 2 and working tree."""
+"""Long, independent paired tick runs against the frozen Alpha 2 and Alpha 3."""
 from pathlib import Path
+from scale import restore3
 from zipfile import ZipFile
 import argparse,hashlib,shutil,subprocess,tempfile
 ROOT=Path(__file__).resolve().parents[1]
@@ -23,6 +24,7 @@ def run(label, dest, offline):
                 shutil.copytree(ROOT/part,base/part,ignore=shutil.ignore_patterns('build','run','.gradle','__pycache__'))
             for name in ['settings.gradle','build.gradle','gradle.properties','gradlew']:
                 shutil.copy2(ROOT/name,base/name)
+            restore3(base)
         p=base/'forge-1.20.1/src/benchmark/java/dev/paralleltick/benchmark/TickSeries.java'
         patch(p,'{"villagers", "fixed", "moving", "churn", "crowd"}','{"churn", "crowd"}')
         patch(p,'N = 384, W = 128','N = 1024, W = 256')

@@ -74,8 +74,76 @@ public final class PredictionTest {
         System.out.println("PT_INCREMENTAL exhaustive=59049 sizes=511 reverse=true ties=true repairs="+work.repairs());
     }
 
+    private static void repairBudget() {
+        var work = new Prediction.Workspace();
+        var random = new Random(20261221);
+        int samples = 0;
+        for (int n : new int[]{9, 10, 15, 16, 31, 64, 128, 256, 479, 512}) {
+            double[] initial = new double[n];
+            for (int i = 0; i < n; i++) initial[i] = i;
+            Prediction hint = work.rank(initial, n);
+            for (int k = 0; k < 96; k++) {
+                double[] keys = initial.clone();
+                if (k < 3) {
+                    // Lehmer-style successive insertion: exactly 2n-1, 2n, 2n+1 shifts.
+                    int left = 2 * n + k - 1;
+                    var indices = new java.util.ArrayList<Integer>();
+                    for (int i = n - 1; i >= 0; i--) {
+                        int crossed = Math.min(left, indices.size());
+                        indices.add(crossed, i);
+                        left -= crossed;
+                    }
+                    for (int rank = 0; rank < n; rank++) keys[indices.get(rank)] = rank;
+                } else {
+                    for (int j = 0; j < k % 12 + 1; ++j) keys[random.nextInt(n)] = random.nextInt(n);
+                }
+                int inversions = 0;
+                for (int i = 1; i < n; i++) for (int j = 0; j < i; j++)
+                    if (Double.compare(keys[j],keys[i]) > 0) inversions++;
+                if (k < 3) check(inversions == 2 * n + k - 1);
+                long before = work.repairs();
+                Prediction order = work.rank(keys, n, hint);
+                check((work.repairs() != before) == (inversions <= 2*n));
+                check(order.validFor(keys, n) && hint.validFor(initial, n));
+                equal(order, keys);
+                samples++;
+            }
+        }
+        System.out.println("PT_BUDGET cases=" + samples + " exactCutoff=true");
+    }
+
+    private static void mergeRuns() {
+        var random = new Random(0x1a4L);
+        var work = new Prediction.Workspace();
+        int samples = 0;
+        for (int n = 2; n <= Prediction.LIMIT; n++) {
+            for (int shape = 0; shape < 12; ++shape) {
+                double[] keys = new double[n];
+                for (int i = 0; i < n; i++) {
+                    keys[i] = switch (shape) {
+                        case 0 -> i / 9;
+                        case 1 -> (n - i) / 7;
+                        case 2 -> (i / 8) % 2;
+                        case 3 -> (i & 1) == 0 ? -0.0 : +0.0;
+                        case 4 -> (i % 7 == 0) ? Double.NaN : (double) (i % 5);
+                        case 5 -> (i > n / 2 ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY);
+                        case 6 -> Math.abs(n / 2 - i);
+                        default -> Double.longBitsToDouble(random.nextLong());
+                    };
+                }
+                var actual = work.rank(keys, n);
+                check(actual.size() == n && actual.validFor(keys, n));
+                equal(actual, keys);
+                samples++;
+            }
+        }
+        System.out.println("PT_RUNS cases=" + samples + " lengths=511 run=8");
+    }
+
     public static void main(String[] args) throws Exception {
         incremental();
+        mergeRuns();
+        repairBudget();
         for (int a = 0; a < 243; ++a) {
             Prediction hint = Prediction.rank(decode(a));
             check(hint.validFor(decode(a), 5));

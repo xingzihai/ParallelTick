@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ParallelTick · Alpha 4 实测</title>
+<style>
+:root{color-scheme:light;--ink:#132e37;--muted:#47626a;--g:#00745d;--line:#dce5e4;--orange:#aa4519}
+*{box-sizing:border-box}
+body{margin:0;background:#f3f6f4;color:var(--ink);font:15px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main,header>div{width:min(1080px,92%);margin:auto}
+header{background:#102f37;color:#fff;padding:33px 0 28px}
+.brand{display:flex;gap:10px;align-items:center;font:600 14px monospace;letter-spacing:1px;color:#8de5c8}
+svg{width:30px;fill:currentColor}
+h1{font-size:clamp(25px,4vw,39px);line-height:1.3;letter-spacing:-.03em;margin:19px 0 9px}
+p{margin:8px 0;color:var(--muted)}
+header p{color:#c5dada}
+h2{font-size:19px;margin:0 0 9px}
+section{background:white;border:1px solid var(--line);border-radius:16px;margin:18px 0;padding:23px 26px}
+.controls,.stats,.split{display:grid;gap:16px;grid-template-columns:1fr 1fr 1fr}
+.controls{padding:22px 0 4px;grid-template-columns:1.4fr 1fr 1fr}
+label{font-size:13px;color:var(--muted)}
+select{display:block;appearance:auto;width:100%;font:inherit;color:var(--ink);font-size:15px;font-weight:bold;background:white;margin-top:5px;border:1px solid #adbfbe;border-radius:9px;padding:11px}
+.stats{border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:22px;color:var(--muted)}
+strong{display:block;font-size:clamp(22px,3.5vw,32px);color:var(--ink)}
+.up{color:var(--orange)}.down{color:var(--g)}
+.split{grid-template-columns:3fr 2fr;gap:32px;align-items:start}
+.row{display:grid;align-items:center;grid-template-columns:106px 1fr 84px;gap:10px;margin:15px 0;font-size:14px}
+.track{background:#eff3f4;border-radius:4px}
+i{display:block;height:19px;border-radius:4px;background:#a6b8bd}
+.row:nth-child(2) i,.row:nth-child(3) i{background:#6581a3}
+.row:nth-child(4) i{background:#83beac}.row:nth-child(5) i{background:var(--g)}
+b{text-align:right}aside{border-radius:10px;background:#f1f7f5;padding:18px}
+aside div{display:flex;justify-content:space-between;padding:5px 0;gap:8px}
+aside p{font-size:13px}
+.note{font-size:14px;color:#384f59;background:#f2f6fa;border-left:4px solid #6581a3;padding:12px 15px;margin-top:20px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;white-space:nowrap}
+td,th{padding:10px 12px;border-bottom:1px solid var(--line);text-align:right}
+th{color:var(--muted);font-weight:500;background:#f3f6f5}
+td:first-child,th:first-child{text-align:left;position:sticky;left:0;background:white}
+th:first-child{background:#f3f6f5}tr.selected td{background:#e7f5ee}
+button{color:#125673;border:none;background:transparent;font:inherit;cursor:pointer;padding:0;text-decoration:underline;text-underline-offset:4px}
+summary{font-size:17px;cursor:pointer;font-weight:bold}
+footer{margin:16px 1px 40px;font-size:14px}
+@media(max-width:770px){
+header span{display:block}header p{font-size:13px}
+.controls{grid-template-columns:1fr 1fr;gap:8px}.controls label:first-child{grid-column:1/-1}
+.split{grid-template-columns:1fr;gap:4px}section{padding:16px;margin:14px 0}
+.stats{gap:6px;font-size:12px}.stats strong{font-size:20px}aside{font-size:14px}
+.row{grid-template-columns:88px 1fr 77px;font-size:13px;gap:6px}td,th{padding:9px;font-size:13px}
+}
+</style>
+<header><div><div class="brand"><svg viewBox="0 0 30 20" aria-hidden="true"><path d="M0 0h7v20H0zm11 0h7v13h-7zm11 0h7v7h-7z"/></svg>PARALLELTICK &nbsp; / &nbsp; 1.1.0-ALPHA.4</div>
+<h1>同一区块里，<span>什么负载值得并行？</span></h1>
+<p>Minecraft 1.20.1 · Forge 47.4.10 ·<span> 4 个可见逻辑处理器 · 2 个排序线程 · 96,768 个计时刻</span></p></div></header>
+<main>
+<div class="controls">
+<label>测试场景<select id="scene"></select></label>
+<label>比较指标<select id="metric"></select></label>
+<label>Alpha 4 窗口顺序<select id="run"><option value="pooled">两轮合并</option><option value="alpha4">第一轮 · 串行先测</option><option value="reverse">第二轮 · 并行先测</option></select></label></div>
+<section aria-live="polite">
+<div class="stats" id="stats"></div>
+<div class="split"><div><h2 id="title"></h2><div id="bars"></div></div><aside id="cost"></aside></div>
+<div id="note" class="note"></div>
+</section>
+<section><h2>同一世界交替运行两个版本</h2>
+<p id="matchtext"></p>
+<div class="scroll"><table><thead><tr><th>同一场景</th><th>α3 自适应</th><th>α4 自适应</th><th>变化</th><th>整刻 P50 下降</th><th>重放 P50 下降</th><th>合计 CPU 变化</th></tr></thead><tbody id="matches"></tbody></table></div>
+<p>本表固定比较两版自适应模式。每个场景同一进程、同一世界中交替测量 12 对窗口，每窗 128 刻。选择上方指标可更新数值，右侧列单独统计配对结果。表中高亮行随场景切换。</p></section>
+<section><h2>独立进程的七个场景</h2><p id="caption"></p><div class="scroll"><table><thead><tr><th>场景</th><th>原版</th><th>α3 自适应</th><th>α4 串行</th><th>α4 自适应</th><th>较 α3</th><th>较本版串行</th><th>采用次数</th></tr></thead><tbody id="all"></tbody></table></div></section>
+<section><details id="details"><summary>逐对查看 Alpha 4 窗口</summary><p>每对由相邻的串行与自适应窗口构成。负值表示自适应模式耗时更少。窗口编号从 0 起，每窗计时 384 刻。</p>
+<div class="scroll"><table><thead><tr><th>轮次 · 串 / 自</th><th>整刻 P50</th><th>整刻 P95</th><th>整刻 P99</th><th>重放 P50</th><th>合计 CPU</th><th>采用次数</th></tr></thead><tbody id="pairs"></tbody></table></div></details></section>
+<footer><h2>如何读数</h2>
+<p>独立进程共 75,264 刻，同一世界的额外对照共 21,504 刻。独立进程中每个场景原版测 1,536 刻，Alpha 3 每种模式 1,536 刻，Alpha 4 两轮每种模式合计 3,072 刻。分位数按原始样本合并。每轮各窗口重建会话。串行模式保留同版缓存、增量排序和完整校验。</p>
+<p>重放涵盖位置调整、身份检查、32 次实际感知与逐对象顺序断言。整刻还包括游戏其他工作。村民 AI 组没有人工重放。平均合计 CPU 包含主线程和排序线程，进程 CPU 另含其他线程，两者不能相加。</p>
+<p>跨版本结果受加载器、编译、垃圾回收和机器负载影响。先看同版对照和逐对窗口。主动高频重放无法预测普通生存的 TPS、帧率或所有装置的表现。</p></footer>
+</main>
+<script>
+const data=/* INSERT_DATA */;
+const $=id=>document.getElementById(id);
+const scenes={villagers:'48 名村民 · 自主 AI',fixed:'159 个目标 · 静止',churn:'159 个目标 · 小幅移动',crowd:'479 个目标 · 小幅移动',turn256:'256 个目标 · 大幅重排',turn384:'384 个目标 · 大幅重排',turn512:'512 个目标 · 大幅重排'};
+const metrics={p50_ms:'整刻 P50',p95_ms:'整刻 P95',p99_ms:'整刻 P99',step_p50_ms:'重放 P50',step_p95_ms:'重放 P95',step_p99_ms:'重放 P99',combined_us:'合计 CPU',main_us:'主线程 CPU',process_us:'进程 CPU',allocated_B:'分配量'};
+for(const [id,dict] of [['scene',scenes],['metric',metrics]])for(const [k,v] of Object.entries(dict))$(id).add(new Option(v,k));
+$('scene').value='turn512';
+const count=n=>(+n).toLocaleString('en-US'),pct=n=>n===''?'—':(n>0?'+':'')+(+n).toFixed(1)+'%',color=n=>n>0?'up':n<0?'down':'';
+function draw(){
+ const scene=$('scene').value,run=$('run').value;
+ for(const opt of $('metric').options)opt.disabled=scene==='villagers'&&opt.value.startsWith('step');
+ if($('metric').selectedOptions[0].disabled)$('metric').value='p50_ms';
+ const k=$('metric').value,unit=k.endsWith('_ms')?'毫秒':k.endsWith('_us')?'微秒 / 刻':'KiB / 刻';
+ const get=(s,a,b)=>data.summary.find(v=>v.scene===s&&v.run===a&&v.mode===b);
+ const series=s=>[get(s,'vanilla','vanilla'),get(s,'alpha3','serial'),get(s,'alpha3','parallel'),get(s,run,'serial'),get(s,run,'parallel')];
+ const rows=series(scene),[v,,prev,a,b]=rows;
+ const delta=(x,y)=>x[k]&&+y[k]?100*(x[k]/y[k]-1):'';
+ const fmt=x=>!x[k]?'—':k==='allocated_B'?(x[k]/1024).toFixed(1):(+x[k]).toFixed(k.endsWith('_ms')?3:1);
+ const peak=Math.max(...rows.map(r=>+r[k]));
+ $('title').textContent=metrics[k]+' · '+unit;
+ $('stats').innerHTML=[['较同版串行',a],['较 α3 独立进程',prev],['较原版',v]].map(([label,r])=>'<div>'+label+'<strong class="'+color(delta(b,r))+'">'+pct(delta(b,r))+'</strong></div>').join('');
+ $('bars').innerHTML=['原版','α3 串行','α3 自适应','α4 串行','α4 自适应'].map((label,i)=>'<div class="row">'+label+'<div class="track"><i style="width:'+100*rows[i][k]/peak+'%"></i></div><b>'+fmt(rows[i])+'</b></div>').join('');
+ const pairs=data.pairs.filter(p=>p.scene===scene&&(run==='pooled'?p.run!=='alpha3':p.run===run));
+ $('cost').innerHTML='<h2>后台工作的代价</h2>'+[['提交 / 采用',count(b.submitted)+' / '+count(b.parallelUsed)],['后台 CPU / 刻',(+b.workers_us).toFixed(1)+' μs'],['主线程节省 / 刻',(a.main_us-b.main_us).toFixed(1)+' μs'],['合计 CPU 变化',pct(100*(b.combined_us/a.combined_us-1))]].map(([x,y])=>'<div>'+x+'<b>'+y+'</b></div>').join('')+'<p>α4 自适应与同版串行对比，共 '+count(b.n)+' 个计时刻 / 模式。</p>';
+ $('note').textContent=+b.parallelUsed?'整刻中位耗时在 '+pairs.filter(p=>p.p50<0).length+' / '+pairs.length+' 对窗口内下降，重放中位耗时在 '+pairs.filter(p=>p.step<0).length+' / '+pairs.length+' 对内下降。两种指标可能方向相反。':'本场景没有采用后台结果，串行与自适应的差值不能归因于多线程。'+(scene==='villagers'?'村民群未达到优化门槛。':'这批候选通过复用或本地排序处理。');
+ $('matchtext').textContent=metrics[k]+'（'+unit+'）。比较版本时可优先看这组结果。下方独立进程保留与原版、同版串行的对照。';
+ $('matches').innerHTML=Object.keys(scenes).map(s=>{
+   const [old,newer]=data.cross.filter(x=>x.scene===s);
+   const paired=data.matched.filter(x=>x.scene===s);
+   const wins=m=>paired[0][m]===''?'—':paired.filter(p=>p[m]<0).length+' / 12';
+   const cpu=100*(newer.combined_us/old.combined_us-1);
+   return '<tr class="'+(s===scene?'selected':'')+'"><td><button data-id="'+s+'">'+scenes[s]+'</button></td><td>'+fmt(old)+'</td><td>'+fmt(newer)+'</td><td class="'+color(delta(newer,old))+'">'+pct(delta(newer,old))+'</td><td>'+wins('p50')+'</td><td>'+wins('step')+'</td><td class="'+color(cpu)+'">'+pct(cpu)+'</td></tr>';
+ }).join('');
+ $('caption').textContent=metrics[k]+'（'+unit+'），点击场景可切换上方图表。各项数值越低越好，采用次数仅表示使用量。';
+ $('all').innerHTML=Object.keys(scenes).map(s=>{const [r,,old,u,w]=series(s);return '<tr class="'+(s===scene?'selected':'')+'"><td><button data-id="'+s+'">'+scenes[s]+'</button></td>'+[r,old,u,w].map(x=>'<td>'+fmt(x)+'</td>').join('')+[old,u].map(x=>'<td class="'+color(delta(w,x))+'">'+pct(delta(w,x))+'</td>').join('')+'<td>'+count(w.parallelUsed)+'</td></tr>'}).join('');
+ $('pairs').innerHTML=pairs.map(p=>'<tr><td>'+(p.run==='alpha4'?'第一轮':'第二轮')+' · '+p.serialWindow+' / '+p.parallelWindow+'</td>'+['p50','p95','p99','step','cpu'].map(m=>'<td class="'+color(p[m])+'">'+pct(p[m])+'</td>').join('')+'<td>'+count(p.adopted)+'</td></tr>').join('');
+}
+for(const sel of document.querySelectorAll('select'))sel.onchange=draw;
+$('matches').onclick=$('all').onclick=e=>{const id=e.target.dataset.id;if(id){$('scene').value=id;draw();$('scene').focus();$('scene').scrollIntoView({block:'center'})}};
+draw();
+</script></html>

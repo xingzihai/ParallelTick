@@ -21,16 +21,13 @@ flags=(--no-daemon --console=plain)
 if [[ ${3:-} == --offline ]];then flags+=(--offline -x downloadAssets -x extractNatives);fi
 ./gradlew "${flags[@]}" clean build |& tee "$out/build.log"
 cp forge-1.20.1/build/libs/paralleltick-forge-*.jar "$out/"
-bash vanilla-bench/run.sh "$server" "$out/vanilla" > "$out/vanilla.log" 2>&1
-for v in previous current;do
-    ./gradlew "${flags[@]}" -PsensorBench="$v" :forge-1.20.1:runGameTestServer > "$out/$v.log" 2>&1
-done
-python3 -B scripts/verify.py "$out" --create "$out/results"
+python3 -B scripts/scale.py "$out/scale" --server "$server" "${@:3}"
+python3 -B scripts/scale_report.py "$out/scale" --create "$out/results"
 cp -r forge-1.20.1/build/reports/benchmark "$out/results/core"
-python3 -B scripts/verify.py "$out/results" --jar "$out"/paralleltick-forge-*.jar
-python3 -B scripts/tail-check.py "$out/extended" "${@:3}"
-python3 -B scripts/tail-report.py "$out/extended" --create "$out/results/tail"
-bash scripts/box-bench.sh > "$out/results/collision.csv"
+python3 -B scripts/scale_report.py "$out/results" --jar "$out"/paralleltick-forge-*.jar
+python3 -B scripts/crossover.py "$out/comparison" "${@:3}"
+python3 -B scripts/crossover.py "$out/comparison" --create "$out/results/cross"
+bash scripts/rank-check.sh > "$out/results/rank.csv"
 for mode in live off;do
     extra=()
     if [[ $mode == off ]];then extra+=(-PdisableLive); fi
@@ -40,5 +37,7 @@ for mode in live off;do
     if [[ $mode == off ]];then dispatch=false;fi
     grep -q "^PT_GATE checks=256 easyBatches=0 hardDispatch=$dispatch" "$out/$mode-qa.log"
     grep -q '^PT_BATCH workers=2 batches=6 accepted=2 stale=4 queries=768 mismatches=0' "$out/$mode-qa.log"
-    grep -q 'All 10 required tests passed' "$out/$mode-qa.log"
+    grep -q "^PT_CADENCE interval=20 checks=96 dispatch=$dispatch" "$out/$mode-qa.log"
+    grep -q '^PT_QUIET isolatedBatches=0 settledBatches=0' "$out/$mode-qa.log"
+    grep -q 'All 11 required tests passed' "$out/$mode-qa.log"
 done

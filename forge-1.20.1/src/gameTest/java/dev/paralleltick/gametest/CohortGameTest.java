@@ -25,12 +25,17 @@ import java.util.regex.Pattern;
 public final class CohortGameTest {
     @GameTest(batch = "zzz_cohort", template = "test_room", timeoutTicks = 100)
     public static void peerChanges(GameTestHelper test) {
-        new Wave(test, false).run(0);
+        new Wave(test, false, 1).run(0);
     }
 
     @GameTest(batch = "zzz_gate", template = "test_room", timeoutTicks = 100)
     public static void mediumGate(GameTestHelper test) {
-        new Wave(test, true).run(0);
+        new Wave(test, true, 1).run(0);
+    }
+
+    @GameTest(batch = "zzz_interval", template = "test_room", timeoutTicks = 170)
+    public static void twentyTickCadence(GameTestHelper test) {
+        new Wave(test, false, 20).run(0);
     }
 
     private static long counter(String key) {
@@ -42,12 +47,14 @@ public final class CohortGameTest {
     private static final class Wave extends NearestLivingEntitySensor<Villager> {
         final GameTestHelper test;
         final ServerLevel level;
-        final int x,z,targets;
+        final int x,z,targets,interval;
+        long quietBatches;
         final boolean medium;
         final long batches;
         final List<Villager> peers = new ArrayList<>();
         final List<ArmorStand> stands = new ArrayList<>();
-        Wave(GameTestHelper test, boolean medium) {
+        Wave(GameTestHelper test, boolean medium, int interval) {
+            this.interval = interval;
             this.medium = medium;
             targets = medium ? 128 : 256;
             this.test = test;
@@ -77,12 +84,17 @@ public final class CohortGameTest {
                 }
             }
             stands.get(0).setPos(x+(age%2==0?1:14),218,z+6);
-            if (medium && age >= 8) {
+            if (interval == 1 && age < 8 && !medium) {
+                // One expensive observer is insufficient, even with 271 candidates.
+                peers.get(0).setPos(x + (age % 2 == 0 ? 1 : 15), 216, z + 4);
+            }
+            if (interval == 20 || age >= 8 && age < 24) {
                 if (age == 8) test.assertTrue(counter("batches") == batches, "Cheap motion triggered workers");
                 for (int j = 0; j < peers.size(); j++) {
-                    peers.get(j).setPos(x + (age % 2 == 0 ? 1 : 15), 216, z + 4 + (j % 8));
+                    peers.get(j).setPos(x + 1 + 2 * ((j + age * 3) & 7), 216, z + 4 + 4 * (j / 8));
                 }
             }
+            if (age == 26) quietBatches = counter("batches");
             for (int i=0;i<peers.size();i++) {
                 if (!medium && age >= 8 && age < 24 && i == 4) {
                     stands.get(1).setPos(x+(age%2==0?14:1),218,z+6);
@@ -100,16 +112,20 @@ public final class CohortGameTest {
                 test.assertTrue(actual.size()==targets+15 && expected.size()==targets+15,"Candidate count");
                 for (int j=0;j<targets+15;j++) test.assertTrue(actual.get(j)==expected.get(j),"Stale peer order");
             }
-            if (age < (medium ? 15 : 39)) test.runAfterDelay(1,()->run(age+1));
+            if (age < (interval == 20 ? 5 : medium ? 15 : 39)) test.runAfterDelay(interval,()->run(age+1));
             else {
                 peers.forEach(Villager::discard);
                 stands.forEach(ArmorStand::discard);
                 boolean enabled = LiveSort.stats().contains("policy=adaptive");
                 test.assertTrue((counter("batches")>batches)==enabled,"Unexpected dispatch "+LiveSort.stats());
                 test.assertTrue(counter("faults")==0,"Worker fault");
-                if (medium) {
+                if (interval == 20) {
+                    System.out.println("PT_CADENCE interval=20 checks=96 dispatch=" + enabled);
+                } else if (medium) {
                     System.out.println("PT_GATE checks=256 easyBatches=0 hardDispatch=" + enabled);
                 } else {
+                    test.assertTrue(counter("batches") == quietBatches, "Excess dispatch after movement stopped");
+                    System.out.println("PT_QUIET isolatedBatches=0 settledBatches=0");
                     System.out.println("PT_WAVE checks=640 replacements=8 " + LiveSort.stats());
                 }
                 test.succeed();
