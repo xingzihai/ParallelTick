@@ -1,0 +1,94 @@
+import java.security.MessageDigest
+import java.util.jar.JarFile
+import groovy.json.JsonSlurper
+// A full build checks the actual reobfuscated release JAR against a frozen previous JAR.
+// Keep this small kernel benchmark separate from the much slower world-based benchmarks.
+def oldJar = rootProject.file('bench/frozen/paralleltick-forge-1.20.1-1.0.0.jar')
+def runner = tasks.register('compilePerformanceRunner', JavaCompile) {
+    source = rootProject.files('bench/KernelBench.java', 'bench/ProbeBench.java')
+    classpath = files()
+    destinationDirectory = layout.buildDirectory.dir('performance/runner')
+    options.release = 17
+}
+def release = tasks.named('jar', Jar).flatMap { it.archiveFile }
+def verifyJar = tasks.register('verifyReleaseJar') {
+    group = 'verification'
+    dependsOn 'reobfJar'
+    doLast {
+        new JarFile(release.get().asFile).withCloseable { jar ->
+            def config = jar.manifest.mainAttributes.getValue('MixinConfigs')
+            if (config != 'paralleltick.mixins.json') throw new GradleException('Missing Mixin manifest')
+            def parse = { name -> jar.getInputStream(jar.getJarEntry(name)).withCloseable { input ->
+                new JsonSlurper().parse(input)
+            } }
+            def mixins = parse(config)
+            if (mixins.plugin != 'dev.paralleltick.forge.boot.ProfileGate' ||
+                    jar.getJarEntry(mixins.plugin.replace('.', '/') + '.class') == null)
+                throw new GradleException('Missing startup gate')
+            def mappings = parse(mixins.refmap).mappings
+            if (mixins.mixins.size() != 6) throw new GradleException('Unexpected injection count')
+            mixins.mixins.each { name ->
+                def key = mixins.package.replace('.', '/') + '/' + name
+                if (jar.getJarEntry(key + '.class') == null ||
+                        !mappings[key]?.values()?.any { it.contains(';m_') })
+                    throw new GradleException("Missing production mapping or class for $key")
+            }
+            if (jar.entries().toList().any { it.name.contains('/gametest/') ||
+                    it.name.contains('/benchmark/') || it.name.endsWith('test_room.nbt') })
+                throw new GradleException('Unexpected test code or scene in release')
+        }
+    }
+}
+def smoke = tasks.register('performanceCheck', JavaExec) {
+    group = 'verification'
+    description = 'Measure six distance-order cases on the current JAR, previous JAR and serial reference.'
+    dependsOn verifyJar, runner, ':core:check'
+    classpath = files(runner.flatMap { it.destinationDirectory })
+    mainClass = 'KernelBench'
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(17) }
+    jvmArgs '-Xbatch', '-Xms512m', '-Xmx512m', '-XX:+UseG1GC'
+    def report = layout.buildDirectory.dir('reports/benchmark')
+    doFirst {
+        if (!MessageDigest.getInstance('SHA-256').digest(oldJar.bytes).encodeHex().toString()
+                .equals('7febd856a07b2f19472822a8a7e72b096e7e6371b1b2171a590fcc193ad3c40a')) {
+            throw new GradleException('Unexpected baseline JAR checksum')
+        }
+        report.get().asFile.mkdirs()
+        args oldJar, release.get().asFile, report.get().asFile
+    }
+}
+def endToEnd = tasks.register('probePerformanceCheck', JavaExec) {
+    group = 'verification'
+    description = 'Measure submission through completion with one, two and four worker threads.'
+    dependsOn smoke
+    classpath = files(runner.flatMap { it.destinationDirectory })
+    mainClass = 'ProbeBench'
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(17) }
+    jvmArgs '-Xbatch', '-Xms512m', '-Xmx512m', '-XX:+UseG1GC'
+    doFirst {
+        args oldJar, release.get().asFile, layout.buildDirectory.dir('reports/benchmark').get().asFile
+    }
+}
+tasks.named('build') { dependsOn endToEnd }
+rootProject.tasks.named('build') { dependsOn endToEnd }
+
+// Use the reobfuscated JAR as the only source of production classes, including Prediction.
+def compileOrder = tasks.register('compileOrderRunner', JavaCompile) {
+    dependsOn verifyJar
+    source = rootProject.files('bench/OrderBench.java')
+    classpath = files(release)
+    destinationDirectory = layout.buildDirectory.dir('performance/order')
+    options.release = 17
+}
+def orderCheck = tasks.register('orderPerformanceCheck', JavaExec) {
+    group = 'verification'
+    description = 'Measure verified hits and rejected hints against a stable reference sort.'
+    dependsOn endToEnd, compileOrder
+    classpath = files(compileOrder.flatMap { it.destinationDirectory }, release)
+    mainClass = 'OrderBench'
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(17) }
+    jvmArgs '-Xbatch', '-Xms512m', '-Xmx512m', '-XX:+UseG1GC'
+    args layout.buildDirectory.dir('reports/benchmark').get().asFile
+}
+tasks.named('build') { dependsOn orderCheck }
+rootProject.tasks.named('build') { dependsOn orderCheck }

@@ -1,0 +1,18 @@
+// This file is applied to a private, disposable copy of the project.
+sourceSets.main.java.srcDir 'src/clientTest/java'
+tasks.named('jar') {
+    doFirst { throw new GradleException('Do not package the client test fixture') }
+}
+if (System.getenv('PT_GLFW')) {
+    sourceSets.main.resources.srcDir 'src/clientTest/resources'
+    minecraft.runs.client.args '--mixin.config', 'offscreen.json'
+    gradle.taskGraph.whenReady { graph ->
+        graph.allTasks.findAll { it.name == 'runClient' }.each { task ->
+            task.mainClass.set('Launch')
+            task.classpath += files(rootProject.file('../bootstrap'))
+            task.jvmArgs '-Djava.awt.headless=true', '-Xms512m', '-Xmx1800m', '-XX:ActiveProcessorCount=4',
+                    '-Dorg.lwjgl.glfw.libname=' + System.getenv('PT_GLFW'),
+                    '-Dorg.lwjgl.opengl.libname=' + System.getenv('PT_OSMESA')
+        }
+    }
+}

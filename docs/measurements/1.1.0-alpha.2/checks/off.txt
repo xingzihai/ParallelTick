@@ -1,0 +1,11 @@
+PT_COLLISION frames=3 queries=9 staleRejected=2 orderMismatches=0
+PT_NAVIGATION searches=3 wallAvoided=true offRouteShortcut=true
+PT_WAVE checks=640 replacements=8 live=false reason=jvm-off applied=0 submitted=0 fallback=0 rejected=0 throttled=0 bypass=0 faults=0 orderThreads=0 reused=0 direct=0 parallelUsed=0 batches=0 late=0 invalid=0 cooldowns=0 maxContributors=0 completed=0 policy=off
+PT_PROFILE ParallelTick L4 | MC 1.20.1 forge 47.4.10 | mods=3 | live=false reason=jvm-off applied=0 submitted=0 fallback=0 rejected=0 throttled=0 bypass=0 faults=0 orderThreads=0 reused=0 direct=0 parallelUsed=0 batches=0 late=0 invalid=0 cooldowns=0 maxContributors=0 completed=0 policy=off | ok n=4 mismatches=0 workers=2 | detail=ticks | profile=done ticks=20/20 avg=6.970ms p50=3.635ms p95=21.421ms p99=27.537ms shadow=off
+PT_EXPIRY ParallelTick L4 | MC 1.20.1 forge 47.4.10 | mods=3 | live=false reason=jvm-off applied=0 submitted=0 fallback=0 rejected=0 throttled=0 bypass=0 faults=0 orderThreads=0 reused=0 direct=0 parallelUsed=0 batches=0 late=0 invalid=0 cooldowns=0 maxContributors=0 completed=0 policy=off | ok n=4 mismatches=0 workers=2 | detail=ticks | profile=done ticks=20/20 avg=0.835ms p50=0.783ms p95=0.981ms p99=1.647ms shadow=off
+PT_REDSTONE ticks=40 hopper=0 barrel=4 transferTicks=9,17,25,37 pistonExtendedAt8=true pistonRetractedAt16=true
+PT_LIVE calls=73 live=false reason=jvm-off applied=0 submitted=0 fallback=0 rejected=0 throttled=0 bypass=0 faults=0 orderThreads=0 reused=0 direct=0 parallelUsed=0 batches=0 late=0 invalid=0 cooldowns=0 maxContributors=0 completed=0 policy=off
+PT_DENSE ParallelTick L4 | MC 1.20.1 forge 47.4.10 | mods=3 | live=false reason=jvm-off applied=0 submitted=0 fallback=0 rejected=0 throttled=0 bypass=0 faults=0 orderThreads=0 reused=0 direct=0 parallelUsed=0 batches=0 late=0 invalid=0 cooldowns=0 maxContributors=0 completed=0 policy=off | ok n=4 mismatches=0 workers=2 | detail=ticks | profile=done ticks=20/20 avg=3.259ms p50=3.015ms p95=3.935ms p99=6.190ms shadow=off
+[22:59:03] [Server thread/INFO] [minecraft/GameTestServer]: All 8 required tests passed :)
+[22:59:03] [Server thread/INFO] [de.pa.fo.ParallelTick/]: ParallelTick L4 session closed
+BUILD SUCCESSFUL in 35s

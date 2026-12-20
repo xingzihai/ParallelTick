@@ -1,0 +1,34 @@
+plugins { id 'java-library' }
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+    options.compilerArgs += ['-Xlint:all', '-Werror']
+}
+
+// These are Java main programs so the same checks also run with a bare JDK.
+def suites = [
+    predictionTest: "dev.paralleltick.core.live.PredictionTest",
+    frameWindowTest: "dev.paralleltick.core.client.FrameWindowTest",
+    snapshotCheckTest: "dev.paralleltick.core.profile.SnapshotCheckTest",
+    timingsTest: 'dev.paralleltick.core.profile.TimingsTest',
+    shadowVerifierTest: 'dev.paralleltick.core.profile.ShadowVerifierTest',
+    stableOrderTest: 'dev.paralleltick.core.probe.StableOrderTest',
+    sessionTest: 'dev.paralleltick.core.runtime.SessionTest',
+    compatibilityTest: 'dev.paralleltick.core.compat.CompatibilityTest',
+    probeTest: 'dev.paralleltick.core.probe.ProbeTest'
+]
+suites.each { name, entry ->
+    def suite = tasks.register(name, JavaExec) {
+        group = 'verification'
+        dependsOn testClasses
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = entry
+        javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(17) }
+        enableAssertions = true
+    }
+    tasks.named('test') { dependsOn suite }
+}
+
+// The executable suites above own the test lifecycle. No JUnit engine is needed.
+tasks.named('test') { enabled = false }

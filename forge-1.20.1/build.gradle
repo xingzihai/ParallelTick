@@ -1,0 +1,125 @@
+plugins {
+    id 'net.minecraftforge.gradle' version '6.0.42'
+}
+
+base.archivesName = 'paralleltick-forge-1.20.1'
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+// Compile the game-independent sources into the mod. The same classes are visible
+// in development runs and the distribution, without a second runtime JAR.
+sourceSets.main.java.srcDir project(':core').file('src/main/java')
+
+if (providers.gradleProperty('gameTests').isPresent()) {
+    sourceSets.main.java.srcDir 'src/gameTest/java'
+    sourceSets.main.resources.srcDir 'src/gameTest/resources'
+}
+
+def variant = providers.gradleProperty('sensorBench').orNull
+if (variant) apply from: 'benchmark.gradle'
+def observe = variant != 'forge'
+def deep = variant == 'deep' || (!variant && providers.gradleProperty('deepProfile').isPresent())
+def testVeto = providers.gradleProperty('testVeto').isPresent()
+if (testVeto && !(deep && providers.gradleProperty('gameTests').isPresent())) {
+    throw new GradleException('The compatibility fixture requires -PgameTests -PdeepProfile')
+}
+def harnessOnly = variant == 'forge'
+
+def testWorldDir = project.file("build/test-worlds/${UUID.randomUUID()}")
+
+minecraft {
+    mappings channel: 'official', version: '1.20.1'
+
+    runs {
+        configureEach {
+            workingDirectory project.file("run/${variant ?: name}")
+            property 'forge.logging.console.level', 'info'
+            if (deep) property 'paralleltick.deepProfile', 'true'
+            if (variant == 'off' || providers.gradleProperty('disableLive').isPresent()) property 'paralleltick.disableLive', 'true'
+            if (observe) args '--mixin.config', 'paralleltick.mixins.json'
+            mods {
+                if (harnessOnly) {
+                    ptbenchmark { source sourceSets.main }
+                } else {
+                    paralleltick { source sourceSets.main }
+                }
+            }
+        }
+        client {}
+        server { args '--nogui' }
+        gameTestServer {
+            if (testVeto) property 'paralleltick.testVeto', 'true'
+            if (variant) property 'paralleltick.benchmarkVariant', variant
+            if (variant) property 'paralleltick.benchmarkVersion', project.version.toString()
+            // Forge persists GameTest worlds, including entities left by an interrupted test.
+            // Never let a previous measurement change the input of another run.
+            workingDirectory testWorldDir
+            property 'forge.enabledGameTestNamespaces', (variant ? 'ptbenchmark' : 'paralleltick')
+        }
+    }
+}
+
+
+dependencies {
+    minecraft 'net.minecraftforge:forge:1.20.1-47.4.10'
+}
+
+tasks.named('processResources', ProcessResources) {
+    def props = [modVersion: variant == 'previous' ? '1.0.0' : project.version.toString()]
+    inputs.properties props
+    filesMatching('META-INF/mods.toml') { expand props }
+}
+
+tasks.named('jar', Jar) {
+    exclude 'dev/paralleltick/gametest/**', 'data/paralleltick/structures/test_*.nbt'
+    manifest {
+        attributes 'Implementation-Title': 'ParallelTick',
+                   'Implementation-Version': project.version
+    }
+    finalizedBy 'reobfJar'
+}
+tasks.named('check') { dependsOn ':core:check' }
+
+if (observe) {
+    // The shipped refmap is generated from this version's official -> SRG mappings.
+    // Development runs use the named methods directly.
+    def refmap = layout.buildDirectory.file('generated/mixin/paralleltick.refmap.json')
+    tasks.named('compileJava', JavaCompile) {
+        dependsOn 'createMcpToSrg'
+        if (variant == 'previous') dependsOn 'unpackPrevious'
+        def mapping = layout.buildDirectory.file('createMcpToSrg/output.tsrg')
+        inputs.file mapping
+        outputs.file refmap
+        options.annotationProcessorPath = sourceSets.main.compileClasspath
+        options.compilerArgs += [
+            '-processor', 'org.spongepowered.tools.obfuscation.MixinObfuscationProcessorInjection,org.spongepowered.tools.obfuscation.MixinObfuscationProcessorTargets',
+            '-AmappingTypes=tsrg', '-AdefaultObfuscationEnv=searge',
+            "-AreobfTsrgFile=${mapping.get().asFile.absolutePath}".toString(),
+            "-AoutRefMapFile=${refmap.get().asFile.absolutePath}".toString()
+        ]
+        doFirst { refmap.get().asFile.parentFile.mkdirs() }
+    }
+    tasks.named('jar', Jar) {
+        from(refmap)
+        manifest { attributes 'MixinConfigs': 'paralleltick.mixins.json' }
+    }
+}
+if (!variant) apply from: 'perf.gradle'
+
+// The Forge entry point reads dedicated-server properties even in a GameTest JVM.
+// Restrict the deterministic fixture to newly created, isolated test directories.
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    doFirst {
+        def properties = new File(testWorldDir, "server.properties")
+        if (properties.exists()) throw new GradleException("Expected a fresh GameTest directory")
+        properties.parentFile.mkdirs()
+        if (testVeto) {
+            def fixture = new File(testWorldDir, "world/serverconfig/paralleltick-server.toml")
+            fixture.parentFile.mkdirs()
+            fixture.text = 'allowSamples = true\nworkers = 2\ndeepDisabledForMods = ["forge"]\n'
+        }
+        properties.text = '''level-seed=0
+level-type=minecraft:flat
+generate-structures=false
+generator-settings={"biome":"minecraft:plains","layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}]}
+'''
+    }
+}

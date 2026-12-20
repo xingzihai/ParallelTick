@@ -1,0 +1,39 @@
+import java.security.MessageDigest
+// The test harness is identical across cases. No benchmark classes are part of normal builds.
+def variant = providers.gradleProperty('sensorBench').get()
+if (!(variant in ['forge', 'previous', 'current', 'off', 'deep'])) throw new GradleException('Invalid sensorBench case')
+if (providers.gradleProperty('gameTests').isPresent()) throw new GradleException('Use a separate test run')
+if (variant == 'forge') {
+    sourceSets.main.java.setSrcDirs(['src/benchmark/empty'])
+    sourceSets.main.resources.setSrcDirs(['src/benchmark/resources'])
+} else {
+    if (variant == 'previous') {
+        def previous = layout.buildDirectory.dir('previous')
+        def archive = rootProject.file('bench/frozen/ParallelTick-1.0.0-source.zip')
+        if (MessageDigest.getInstance('SHA-256').digest(archive.bytes).encodeHex().toString()
+                != '40641edb1c23c45ba27670598f4d94c115e06ec7a3560e1dd49c93173540c5f7') {
+            throw new GradleException('Unexpected previous-source.zip checksum')
+        }
+        def unpack = tasks.register('unpackPrevious', Sync) {
+            from zipTree(archive)
+            include "ParallelTick/*/src/main/**"
+            into previous
+        }
+        sourceSets.main.java.setSrcDirs([previous.get().dir("ParallelTick/core/src/main/java"),previous.get().dir("ParallelTick/forge-1.20.1/src/main/java")])
+        sourceSets.main.resources.setSrcDirs([previous.get().dir("ParallelTick/forge-1.20.1/src/main/resources")])
+        tasks.named('compileJava') { dependsOn unpack }
+        tasks.named('processResources') { dependsOn unpack }
+    }
+    sourceSets.main.resources.srcDir 'src/benchmark/resources'
+    // Retain only the mod's own metadata, replacing the harness-only mod declaration.
+    tasks.named('processResources') {
+        eachFile { d ->
+            if (d.path in ['META-INF/mods.toml','pack.mcmeta'] && d.file.path.contains("src${File.separator}benchmark")) d.exclude()
+        }
+    }
+}
+sourceSets.main.java.srcDir 'src/benchmark/java'
+tasks.named('jar') { doFirst { throw new GradleException("Never package benchmark sources") } }
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    jvmArgs '-Xms512m', '-Xmx1G', '-XX:ActiveProcessorCount=4', '-Xbatch'
+}

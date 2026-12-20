@@ -1,0 +1,3 @@
+# The offline verifier compares the recorded logs and CSV files byte for byte.
+*.csv -text
+*.log -text

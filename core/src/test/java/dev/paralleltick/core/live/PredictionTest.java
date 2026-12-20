@@ -1,0 +1,171 @@
+package dev.paralleltick.core.live;
+
+import dev.paralleltick.core.compat.*;
+
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+
+public final class PredictionTest {
+    private static void check(boolean b) { if (!b) throw new AssertionError("Prediction invariant"); }
+
+    private static Integer[] reference(double[] keys) {
+        Integer[] order = new Integer[keys.length];
+        for (int i = 0; i < order.length; i++) order[i] = i;
+        Arrays.sort(order, Comparator.comparingDouble(i -> keys[i]));
+        return order;
+    }
+    private static void equal(Prediction order, double[] current) {
+        Integer[] ref = reference(current);
+        boolean matches = true;
+        for (int i = 0; i < ref.length; i++) matches &= order.index(i) == ref[i];
+        check(matches == order.validFor(current, current.length));
+    }
+    private static double[] decode(int value) {
+        double[] keys = new double[5];
+        for (int i = 0; i < keys.length; i++, value /= 3) keys[i] = value % 3;
+        return keys;
+    }
+    private static PredictionPool.Frame frame(int[] ids) {
+        var snapshot = new PredictionPool.Frame(ids.length+1);
+        snapshot.add(-1,0,0,0);
+        for (int i=0;i<ids.length;i++) snapshot.add(ids[i],i,0,0);
+        return snapshot;
+    }
+
+    private static void incremental() {
+        var work = new Prediction.Workspace();
+        for (int a = 0; a < 243; a++) {
+            double[] initial = decode(a);
+            Prediction hint = work.rank(initial,5);
+            for (int b = 0; b < 243; b++) {
+                double[] current = decode(b);
+                Prediction repaired = work.rank(current,5,hint);
+                equal(repaired,current);
+                check(repaired.validFor(current,5) && hint.validFor(initial,5));
+            }
+        }
+        Random r = new Random(8301201L);
+        for (int n = 2; n <= 512; n++) {
+            double[] initial = new double[n], changed = new double[n];
+            for (int i=0;i<n;i++) { initial[i] = i; changed[i] = n-i; }
+            Prediction hint = work.rank(initial,n);
+            long repairs = work.repairs();
+            Prediction reversed = work.rank(changed,n,hint);
+            if (n > 5) check(work.repairs()==repairs);
+            check(reversed.validFor(changed,n));
+            for (int i=0;i<n;i++) changed[i] = switch (r.nextInt(11)) {
+                case 0 -> Double.NaN;
+                case 1 -> Double.NEGATIVE_INFINITY;
+                case 2 -> -0.0;
+                case 3 -> Double.POSITIVE_INFINITY;
+                default -> (double) r.nextInt(7);
+            };
+            var next = work.rank(changed,n,reversed);
+            check(next.validFor(changed,n) && hint.validFor(initial,n));
+            equal(next,changed);
+            if (n>2) check(work.rank(changed,n-1,hint).validFor(changed,n-1));
+            double[] same = new double[n];
+            var ties = work.rank(same,n,next);
+            for (int i=0;i<n;i++) check(ties.index(i)==i);
+        }
+        System.out.println("PT_INCREMENTAL exhaustive=59049 sizes=511 reverse=true ties=true repairs="+work.repairs());
+    }
+
+    public static void main(String[] args) throws Exception {
+        incremental();
+        for (int a = 0; a < 243; ++a) {
+            Prediction hint = Prediction.rank(decode(a));
+            check(hint.validFor(decode(a), 5));
+            check(!hint.validFor(decode(a), 4));
+            check(!hint.validFor(new double[4], 5));
+            for (int b = 0; b < 243; ++b) equal(hint, decode(b));
+        }
+        Random rnd = new Random(20261220L);
+        for (int n = 2; n <= Prediction.LIMIT; n++) {
+            double[] keys = new double[n];
+            for (int i = 0; i < n; i++) keys[i] = switch (i % 13) {
+                case 0 -> Double.NaN;
+                case 1 -> -0.0;
+                case 2 -> 0.0;
+                case 3 -> Double.POSITIVE_INFINITY;
+                default -> rnd.nextInt(90);
+            };
+            Prediction order = Prediction.rank(keys);
+            equal(order, keys);
+            check(order.validFor(keys, n));
+            keys[rnd.nextInt(n)] = -1;
+            equal(order, keys);
+        }
+        Prediction.Workspace work = new Prediction.Workspace();
+        for (int n = 2; n <= Prediction.LIMIT; ++n) {
+            double[] data = new double[Prediction.LIMIT];
+            for (int i = 0; i < n; ++i) data[i] = rnd.nextInt(23);
+            Prediction immutable = work.rank(data,n);
+            work.rank(data,512);
+            equal(immutable,Arrays.copyOf(data,n));
+        }
+        for (int threads : new int[]{1,2,4,8}) {
+            PredictionPool pool = new PredictionPool(threads);
+            try (pool) {
+                int[] ids = {0, 4096, -4096, 17, -5};
+                var layout = new PredictionPool.Layout(ids,5);
+                var frame = frame(ids);
+                Arrays.fill(ids,11);
+                var requests = new PredictionPool.Job[64];
+                for (int i = 0; i < requests.length; i++) requests[i] = new PredictionPool.Job(-1,layout);
+                Prediction prior = Prediction.rank(new double[]{1,0,2,3,4});
+                for (int i=1; i<requests.length; i+=2) requests[i] = new PredictionPool.Job(-1,layout,prior);
+                check(frame.contains(-1) && !frame.contains(42));
+                var submitted = requests.clone();
+                check(pool.submit(frame,requests,requests.length));
+                Arrays.fill(requests,null);
+                try {
+                    frame.add(90,2,4,6);
+                    throw new AssertionError("Mutable after publication");
+                } catch (IllegalStateException expected) { /* sealed */ }
+                long deadline = System.nanoTime() + 4_000_000_000L;
+                for (var request : submitted) {
+                    while (request.poll() == null && System.nanoTime() < deadline) Thread.sleep(1);
+                    check(request.poll()!=null && request.poll().validFor(new double[]{0,1,4,9,16},5));
+                    check(request.workerId()!=Thread.currentThread().getId());
+                }
+                check(submitted[1].repaired() && !submitted[0].repaired());
+                check(prior.index(0)==1 && prior.index(1)==0);
+                check(pool.activeWorkers() <= threads && pool.failures()==0);
+                int[] original = {0,4096,-4096,17,-5};
+                var missing = new PredictionPool.Job(-1,new PredictionPool.Layout(new int[]{17,999},2));
+                var cancelled = new PredictionPool.Job(-1,layout);
+                cancelled.abandon();
+                var changed = frame(original);
+                check(pool.submit(changed,new PredictionPool.Job[]{missing,cancelled},2));
+                deadline = System.nanoTime() + 4_000_000_000L;
+                while (!missing.missing() && System.nanoTime() < deadline) Thread.sleep(1);
+                check(missing.missing());
+                for (int i=0;i<128;i++) {
+                    var stale = frame(original);
+                    stale.cancel();
+                    pool.submit(stale,new PredictionPool.Job[]{cancelled},1);
+                }
+                check(missing.poll()==null && cancelled.poll()==null);
+            }
+            int[] five = {0,4096,-4096,17,-5};
+            check(!pool.submit(frame(five),new PredictionPool.Job[]{
+                    new PredictionPool.Job(-1,new PredictionPool.Layout(five,5))},1));
+        }
+        GameTarget target = new GameTarget("1.20.1", "forge", 47);
+        var env = new GameEnvironment("1.20.1", "forge", "47.4.10",
+                Map.of("minecraft", "1.20.1", "forge", "47.4.10", "paralleltick", "1.0.0"));
+        var p = CompatibilityPolicy.l4(target, env, List.of());
+        check(p.permits(Feature.DISTANCE_REUSE) && !p.permits(Feature.LIVE_ENTITY_UPDATE));
+        check(!CompatibilityPolicy.l4(target, env, List.of((e, f) -> CompatibilityRule.Verdict.UNKNOWN))
+                .permits(Feature.DISTANCE_REUSE));
+        var pack = new java.util.HashMap<>(env.mods());
+        pack.put("other", "1.0");
+        check(!CompatibilityPolicy.l4(target, new GameEnvironment("1.20.1","forge","47.4.10", pack),
+                List.of()).permits(Feature.DISTANCE_REUSE));
+        System.out.println("PredictionTest passed (59049 pairs, sizes 2..512, 1/2/4/8 workers)");
+    }
+}

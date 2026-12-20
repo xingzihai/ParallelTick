@@ -1,0 +1,13 @@
+CompatibilityTest passed
+FrameWindowTest passed
+PredictionTest passed (59049 pairs, sizes 2..512, 1/2/4/8 workers)
+ProbeTest passed
+SessionTest passed
+ShadowVerifierTest passed
+SnapshotCheckTest passed
+StableOrderTest passed (29160 permutations)
+TimingsTest passed
+> Task :forge-1.20.1:performanceCheck
+> Task :forge-1.20.1:probePerformanceCheck
+> Task :forge-1.20.1:orderPerformanceCheck
+BUILD SUCCESSFUL in 46s

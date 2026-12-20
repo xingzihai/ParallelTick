@@ -1,0 +1,10 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "dev.paralleltick.forge.mixin",
+  "plugin": "dev.paralleltick.forge.boot.ProfileGate",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "paralleltick.refmap.json",
+  "mixins": ["LevelTickMixin", "MobMixin", "LivingMixin", "PathMixin", "SensorMixin", "LiveSensorMixin"],
+  "injectors": { "defaultRequire": 0 }
+}

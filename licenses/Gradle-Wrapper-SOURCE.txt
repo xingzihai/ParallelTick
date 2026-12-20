@@ -1,0 +1,16 @@
+Gradle Wrapper
+
+The wrapper JAR and launcher scripts originate from Minecraft Forge MDK 1.20.1-47.4.10.
+https://files.minecraftforge.net/net/minecraftforge/forge/index_1.20.1.html
+MDK input ZIP SHA-1  31133abd261aa4d23672d1820db06ccec80326ad
+
+The MDK ships an official Gradle 8.1 / 8.1.1 wrapper JAR configured to run
+Gradle 8.8. The wrapper and the distribution have different versions.
+See Gradle-Wrapper-LICENSE.txt for the upstream Gradle license.
+https://github.com/gradle/gradle/blob/v8.1.1/LICENSE
+
+Official SHA-256 checksums
+https://gradle.org/release-checksums/
+
+ed2c26eba7cfb93cc2b7785d05e534f07b5b48b5e7fc941921cd098628abca58  gradle/wrapper/gradle-wrapper.jar
+a4b4158601f8636cdeeab09bd76afb640030bb5b144aafe261a5e8af027dc612  gradle-8.8-bin.zip

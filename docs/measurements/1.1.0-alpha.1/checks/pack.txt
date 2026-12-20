@@ -1,0 +1,14 @@
+variant pack checks 6
+artifact paralleltick-forge-1.20.1-1.1.0-alpha.1.jar ce4c7a0c462d3641982a2143b51f3b4cf4637dfd59846b0deca479c012c3b1bb
+PT_SELECTION excluded=create:generateTests namespace=paralleltick
+PT_PROFILE ParallelTick L4 | MC 1.20.1 forge 47.4.10 | mods=11 | live=false reason=unverified-mods applied=0 submitted=0 fallback=0 rejected=0 throttled=0 bypass=0 faults=0 orderThreads=0 reused=0 direct=0 parallelUsed=0 batches=0 late=0 invalid=0 cooldowns=0 maxContributors=0 completed=0 policy=off | ok n=4 mismatches=0 workers=2 | detail=ticks | profile=done ticks=20/20 avg=14.810ms p50=6.198ms p95=39.164ms p99=55.441ms shadow=off
+PT_LABSTATUS ParallelTick L4 | MC 1.20.1 forge 47.4.10 | mods=11 | live=false reason=unverified-mods applied=0 submitted=0 fallback=0 rejected=0 throttled=0 bypass=0 faults=0 orderThreads=0 reused=0 direct=0 parallelUsed=0 batches=0 late=0 invalid=0 cooldowns=0 maxContributors=0 completed=0 policy=off | ok n=4 mismatches=0 workers=2 | detail=ticks | profile=done ticks=20/20 avg=14.810ms p50=6.198ms p95=39.164ms p99=55.441ms shadow=off
+PT_TRACE ticks=100 count=64 move=30 replace=60 overlap=80 orderHash=526cf3e05aaa1785
+PT_EXPIRY ParallelTick L4 | MC 1.20.1 forge 47.4.10 | mods=11 | live=false reason=unverified-mods applied=0 submitted=0 fallback=0 rejected=0 throttled=0 bypass=0 faults=0 orderThreads=0 reused=0 direct=0 parallelUsed=0 batches=0 late=0 invalid=0 cooldowns=0 maxContributors=0 completed=0 policy=off | ok n=4 mismatches=0 workers=2 | detail=ticks | profile=done ticks=20/20 avg=2.083ms p50=1.414ms p95=5.609ms p99=5.767ms shadow=off
+PT_COMPAT mods=create@6.0.8,ferritecore@6.0.1,flywheel@1.0.5,forge@47.4.10,minecraft@1.20.1,mixinextras@0.4.1,modernfix@5.28.14+mc1.20.1,paralleltick@1.1.0-alpha.1,ponder@1.0.91,ptlab@1.0.0,twilightforest@4.3.2508
+PT_ANIMAL entity=twilightforest:deer tick=20 found=true
+PT_CREATE motor=16.0 shaft=16.0 tick=20
+PT_CREATE shaft=0.0 tick=40
+PT_REDSTONE ticks=40 hopper=0 barrel=4 transferTicks=9,17,25,37 pistonExtendedAt8=true pistonRetractedAt16=true
+PT_DENSE ParallelTick L4 | MC 1.20.1 forge 47.4.10 | mods=11 | live=false reason=unverified-mods applied=0 submitted=0 fallback=0 rejected=0 throttled=0 bypass=0 faults=0 orderThreads=0 reused=0 direct=0 parallelUsed=0 batches=0 late=0 invalid=0 cooldowns=0 maxContributors=0 completed=0 policy=off | ok n=4 mismatches=0 workers=2 | detail=ticks | profile=done ticks=20/20 avg=6.299ms p50=4.812ms p95=11.514ms p99=17.074ms shadow=off
+verified

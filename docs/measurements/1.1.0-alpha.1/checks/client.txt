@@ -1,0 +1,9 @@
+PTCLIENT null-ready
+PTCLIENT creating version=1.1.0-alpha.1
+PTCLIENT ready
+PTCLIENT paused frames=30 stable=true
+ParallelTick | done frames=600/600 gaps=1 fps=29.9 avg=33.426ms p50=33.304ms p95=38.789ms p99=43.247ms max=60.678ms budget=normal
+PTCLIENT sensors=64 verified=497 yielding=0 live=true reason=verified applied=497 submitted=0 fallback=0 rejected=9 throttled=0 bypass=0 faults=0 orderThreads=0 reused=487 direct=10 parallelUsed=0 batches=0 late=0 invalid=0 cooldowns=0 maxContributors=0 completed=0 policy=adaptive
+ParallelTick L4 session closed
+All dimensions are saved
+PTCLIENT done

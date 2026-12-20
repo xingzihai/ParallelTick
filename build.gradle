@@ -1,0 +1,21 @@
+plugins { id 'base' }
+
+allprojects {
+    group = 'dev.paralleltick'
+    version = rootProject.property('modVersion')
+}
+
+subprojects {
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+    }
+    tasks.withType(AbstractArchiveTask).configureEach {
+        preserveFileTimestamps = false
+        reproducibleFileOrder = true
+    }
+}
+
+tasks.named('check') { dependsOn ':core:check' }
+if (findProject(':forge-1.20.1') != null) {
+    tasks.named('assemble') { dependsOn ':forge-1.20.1:assemble' }
+}

@@ -1,0 +1,64 @@
+--- a/forge-1.20.1/src/main/java/dev/paralleltick/forge/LiveSort.java
++++ b/forge-1.20.1/src/main/java/dev/paralleltick/forge/LiveSort.java
+@@ -49,7 +49,7 @@
+         PredictionPool.Layout layout;
+         PredictionPool.Job job;
+         int seen, lastChange;
+-        boolean lastSortExpensive;
++        boolean changed;
+         Slot(ServerLevel world, LivingEntity entity) {
+             observer = new WeakReference<>(entity);
+             level = new WeakReference<>(world);
+@@ -177,7 +177,7 @@
+             Class<?> type = candidate.getClass();
+             if (type != Villager.class && type != ArmorStand.class && type != ServerPlayer.class
+                     && type != Cat.class && type != IronGolem.class && type != Zombie.class) {
+-                slot.lastSortExpensive = false;
++                slot.changed = false;
+                 slot.layout = null;
+                 slot.order = null;
+                 return false;
+@@ -196,22 +196,20 @@
+         } else {
+             if (order != null) rejected++;
+             if (dense && order != null) {
+-                // Medium lists stay local unless the last invalidation was both
+-                // recent and too expensive to repair. A cold sort is not evidence.
+-                boolean heavy = n >= 256 || (slot.lastSortExpensive
+-                        && Integer.compareUnsigned(now - slot.lastChange, 2) <= 0);
++                // Small intermittent changes do not pay for a whole wave. A second
++                // invalidation must follow at most two ticks after the previous one.
++                boolean heavy = n >= 256 || (slot.changed && Integer.compareUnsigned(now - slot.lastChange, 2) <= 0);
++                slot.lastChange = now;
++                slot.changed = true;
+                 if (heavy && !attempted && pause == 0) {
+                     attempted = true;
+                     launch(level, observer, list, now);
+                 }
+             }
+-            boolean hadHint = order != null;
+-            boolean repaired;
+             order = job == null ? null : job.poll();
+             if (order != null && order.validFor(keys,n)) {
+                 parallel++;
+-                repaired = job.repaired();
+-                if (repaired) parallelRepairs++;
++                if (job.repaired()) parallelRepairs++;
+                 useful++;
+                 recordWorker(job.workerId());
+             } else {
+@@ -223,14 +221,10 @@
+                     // could be produced. Never retain live candidate references.
+                     if (order != null || job.missing()) remember(slot, list);
+                 }
+-                long before = work.repairs();
+                 order = work.rank(keys, n, slot.order);
+-                repaired = work.repairs() != before;
+                 if (!order.validFor(keys, n)) throw new IllegalStateException("Invalid local permutation");
+                 direct++;
+             }
+-            slot.lastSortExpensive = hadHint && !repaired;
+-            slot.lastChange = now;
+             slot.order = order;
+         }
+         for (int i = 0; i < n; ++i) scratch[i] = list.get(order.index(i));

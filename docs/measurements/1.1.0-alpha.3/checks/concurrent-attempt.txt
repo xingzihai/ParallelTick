@@ -1,0 +1,12 @@
+Excluded from acceptance and performance measurements. Two simultaneous offscreen clients and game tests.
+First client, live enabled
+PTCLIENT null-ready
+PTCLIENT creating version=1.1.0-alpha.3
+PTCLIENT ready
+PTCLIENT paused frames=30 stable=true
+PTCLIENT dense=279 checks=3072 adopted=2634 contributors=2 faults=0
+PTCLIENT sensors=64 verified=868 yielding=0 live=true reason=verified applied=3940 submitted=2921 fallback=0 rejected=3065 throttled=0 bypass=0 faults=0 orderThreads=0 reused=850 direct=456 parallelUsed=2634 directRepairs=396 parallelRepairs=2288 batches=127 late=287 invalid=0 cooldowns=0 maxContributors=2 completed=2635 policy=adaptive
+BUILD FAILED in 4m 25s
+Java exit value 137. Save and shutdown not verified.
+Second client, live disabled
+No complete summary before the first run ended.

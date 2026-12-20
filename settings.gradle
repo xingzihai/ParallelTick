@@ -1,0 +1,14 @@
+pluginManagement {
+    repositories {
+        mavenCentral { content { excludeGroupByRegex("net[.]minecraftforge.*") } }
+        maven { name = 'MinecraftForge'; url = 'https://maven.minecraftforge.net/' }
+        gradlePluginPortal()
+    }
+}
+
+rootProject.name = 'ParallelTick'
+include 'core'
+// A clean core check needs neither ForgeGradle nor Minecraft assets.
+if (!providers.gradleProperty('coreOnly').isPresent()) {
+    include 'forge-1.20.1'
+}

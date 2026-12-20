@@ -1,0 +1,71 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ParallelTick 1.1 · 同刻并行实测</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.65 system-ui,sans-serif;color:#152e34;font-variant-numeric:tabular-nums;background:#f2f5f2}
+header{background:#0d3d39;color:white;padding:28px 0 52px}main,header div{width:min(1000px,94%);margin:auto}main{margin-top:-30px;margin-bottom:45px}h1{font-size:clamp(24px,4vw,34px);margin:9px 0}h2{font-size:18px;margin:0 0 10px}header small{color:#a2e4cc;letter-spacing:.07em}section,article{background:white;border:1px solid #dae4df;border-radius:13px;padding:18px 21px;margin-bottom:14px}
+.row{display:flex;flex-wrap:wrap;gap:12px}label,article{flex:1 1 195px}select{display:block;width:100%;font:inherit;color:inherit;border-radius:7px;border:1px solid #b2c7c2;background:white;padding:9px;margin-top:4px}article{border-top:3px solid #0c7965}article b{display:block;font-size:27px;color:#00624f}small,.muted{font-size:13px;color:#4d666b}
+.bar{display:grid;grid-template-columns:136px 1fr 75px;align-items:center;gap:12px;margin:14px 0;font-size:14px}
+.bar div{height:20px;background:#edf1ef;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%}.bar b{text-align:right}
+.scroll{overflow-x:auto}table{width:100%;min-width:755px;border-collapse:collapse;text-align:right;font-size:14px}th,td{white-space:nowrap;padding:9px 6px;border-bottom:1px solid #e1ebe7}th:first-child,td:first-child{text-align:left}th{font-weight:600;background:#f4f6f5}.hot{color:#00614e;background:#edf9f4}#note{background:#fff7e9;padding:12px 16px;border-left:3px solid #cf8832}summary{cursor:pointer;font-weight:600}p{margin:10px 0}
+@media(max-width:650px){section,article{padding:13px}.bar{grid-template-columns:99px 1fr 55px;font-size:13px;gap:6px}.row{gap:7px}article{margin-bottom:2px}#cards{margin-bottom:12px}}
+</style>
+<header><div><small>PARALLELTICK　/　1.1.0 ALPHA 3　　·　　FORGE 47.4.10</small>
+<h1>同一区块里，多线程能再省多少时间？</h1>对照原版和 1.0，再用同一算法的单线程路径单独衡量并行收益。</div></header>
+<main><section id="long"><h2>长测　·　每条路径 6,144 刻</h2>
+<p id="longnote"></p><p class="muted" id="balance"></p>
+<div class="scroll"><table><thead><tr><th>每刻移动</th><th>P50 毫秒</th><th>P95</th><th>P99</th><th>主线程 μs</th><th>后台 μs</th><th>合计 μs</th><th>分配 KiB</th></tr></thead><tbody id="longrows"></tbody></table></div>
+<p class="muted">两个版本分别在新的 Forge 进程中交错运行，每条路径有 6 个计时窗口。比较同一版本的两种策略可以估计并行的增量作用。不同版本之间还受进程和系统负载影响。长测与下方短测独立统计。</p>
+<details id="pairpanel"><summary id="pairstitle">展开 479 目标组的配对窗口</summary>
+<p class="muted">把相邻的单线程与自适应窗口配对。负百分比表示自适应用时更少。主线程节省为单线程减自适应，负值表示多用 CPU。单个窗口统计 1,024 刻。</p>
+<div class="scroll"><table><thead><tr><th>构建与组次</th><th>P50 变化</th><th>P95 变化</th><th>P99 变化</th><th>主线程节省 μs</th><th>后台 μs</th><th>合计 CPU 变化</th><th>后台采用</th></tr></thead><tbody id="pairs"></tbody></table></div></details></section>
+<section><h2>五种负载短测　·　每条路径 1,536 刻</h2><div class="row"><label>构建<select id="build"><option value="3">Alpha 3 · 增量修复</option><option value="2">Alpha 2 · 收紧启动条件</option><option value="1">Alpha 1 · 首轮实验</option></select></label>
+<label>负载<select id="scene"><option value="crowd">479 目标 · 每刻移动</option><option value="churn">159 目标 · 每刻移动</option><option value="moving">159 目标 · 每四刻移动</option><option value="fixed">159 目标 · 位置固定</option><option value="villagers">48 名村民 · 原版调度</option></select></label>
+<label>图表指标<select id="metric"><option value="p50_ms">游戏刻 P50 · 毫秒</option><option value="p95_ms">游戏刻 P95 · 毫秒</option><option value="p99_ms">游戏刻 P99 · 毫秒</option><option value="main_us">主线程 CPU · 微秒</option><option value="combined_us">主线程和后台 CPU · 微秒</option><option value="allocated_B">两类线程分配 · 字节</option></select></label></div></section>
+<div class="row" id="cards" aria-live="polite"></div>
+<section><h2 id="title"></h2><div id="chart"></div><p id="note"></p>
+<div class="scroll"><table><thead><tr><th>版本</th><th>P50 毫秒</th><th>P95</th><th>P99</th><th>主线程 μs</th><th>后台 μs</th><th>合计 μs</th><th>分配 KiB</th></tr></thead><tbody id="stats"></tbody></table></div>
+<p class="muted">越低越好。游戏刻按最近秩计算分位数。CPU 时间与线程分配量为每刻均值，合计只含服务端主线程与本模组的排序线程。分配量包含可回收对象。每条路径各测 1,536 刻。</p></section>
+<section><h2>哪些工作真的交给了后台？</h2><div id="usage"></div><p class="muted">统计仅覆盖计时窗口。一个批次有多个观察者，每份结果在自己的调用点核验。贡献线程数按单个批次内真正采用的结果统计，取窗口最大值。线程数不代表物理核心同时占用率。</p>
+<details><summary>展开新版八个交错窗口</summary><div class="scroll"><table><thead><tr><th>路径</th><th>P50 毫秒</th><th>P95</th><th>P99</th><th>主线程 μs</th><th>后台 μs</th><th>后台采用</th><th>贡献线程</th></tr></thead><tbody id="windows"></tbody></table></div></details>
+</section>
+<section><h2>碰撞实验　·　数值筛选</h2>
+<p>以下是测试用的包围盒扫描，单位为微秒，数值越低越好。直接扫描已经持有输入。另两组计入复制和校验，双线程还计入分派和等待。不含世界查询、实体谓词和碰撞解算，生产 JAR 未启用。</p>
+<div class="scroll"><table><thead><tr><th>实体数 × 查询数</th><th>分布</th><th>直接 P50</th><th>复制单线程 P50</th><th>双线程 P50</th><th>双线程 P95</th><th>相对直接 P50</th></tr></thead><tbody id="boxes"></tbody></table></div></section>
+<section><h2>测试条件和限制</h2><p>2026 年 12 月 20 日，Minecraft Java 1.20.1、JDK 17、Linux，JVM 可见 4 个逻辑处理器，最多 2 个排序线程。原版直接运行 Mojang 游戏测试服务端。1.0 用冻结源码重编。三轮短测共享这两份历史对照。各轮单独启动 Forge 测试服务端，交替启用与禁用后台计算。</p>
+<p>高频重放在一个区块放置 32 名村民和 128 或 448 个盔甲架，每刻主动执行 32 次感知。移动组每次调整 8 名村民的位置。每次调用都检查候选对象身份和顺序。另一组使用 48 名移动速度为零的村民，保留原版 AI 调度。不能把重放收益推算为日常生存或整合包提速。</p>
+<p>每个场景每种策略独立预热 640 刻，普通村民为 1,920 刻。此后每窗口另预热 128 刻，计时 384 刻，共四窗。主线程计时包含校验和降级。窗口共享 JVM，存在编译、GC 与系统调度波动。接近零的差异不能视作稳定收益。</p></section></main>
+<script>
+const D=/*DATA*/{}, $=id=>document.getElementById(id),names={vanilla:"原版",previous:"1.0 基准",serial:"新版单线程",parallel:"新版自适应"};
+const fmt=(v,n=3)=>v.toFixed(n),cmp=(a,b)=>{let x=(a/b-1)*100;return (x>0?"+":"")+fmt(x,1)+"%"};
+function card(name,v,txt){return '<article>'+name+'<b>'+v+'</b><small>'+txt+'</small></article>'}
+function table(data,win,extended=false){return data.map(r=>'<tr class="'+(r.mode==='parallel'?'hot':'')+'"><td>'+(win?(r.window+1)+'　':'')+(extended?((r.scene==='crowd'?'479':'159')+' · A'+r.version.slice(-1)+' '+(r.mode==='serial'?'单线程':'自适应')):names[r.mode])+'</td>'+[fmt(r.p50_ms),fmt(r.p95_ms),fmt(r.p99_ms),fmt(r.main_us,1),fmt(r.workers_us,1),...(win?[r.parallelUsed,r.contributors]:[fmt(r.combined_us,1),fmt(r.allocated_B/1024,1)])].map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')}
+const groups=['churn','crowd'].map(s=>D.tail.filter(r=>r.scene===s));
+$('longrows').innerHTML=table(groups.flat(),false,true);
+$('longnote').textContent=groups.map(([oldS,oldP,curS,curP])=>
+ (curP.scene==='crowd'?'479':'159')+' 个目标时，Alpha 3 自适应相对本版单线程的 P50 变化 '+cmp(curP.p50_ms,curS.p50_ms)+'，P99 变化 '+cmp(curP.p99_ms,curS.p99_ms)+'。'+
+ (curP.parallelUsed?'相比 Alpha 2 自适应，后台 CPU 变化 '+cmp(curP.workers_us,oldP.workers_us)+'。':'此处没有后台任务，自适应仍有候选记录开销。')).join(' ');
+const [,,direct,auto]=groups[1];
+$('balance').textContent='479 目标长测中，平均每花 1 毫秒后台 CPU，主线程少用 '+fmt((direct.main_us-auto.main_us)/auto.workers_us,2)+' 毫秒 CPU。每刻合计 CPU 变化 '+cmp(auto.combined_us,direct.combined_us)+'。下方短测中，自适应的中位耗时高于本版单线程，尚不能确认稳定提速。';
+const pairs=D.pairs.filter(r=>r.scene==='crowd');
+const pct=n=>(n>0?'+':'')+fmt(n,Math.abs(n)<.1?2:1)+'%';
+$('pairs').innerHTML=pairs.map(r=>'<tr><td>Alpha '+r.version.slice(-1)+' · '+r.pair+'</td>'+[pct(r.p50_pct),pct(r.p95_pct),pct(r.p99_pct),fmt(r.mainSaved_us,1),fmt(r.workers_us,1),pct(r.combined_pct),r.used].map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('');
+$('pairstitle').textContent='展开 479 目标配对窗口　·　Alpha 3 有 '+pairs.filter(p=>p.version==='alpha3'&&p.p50_pct<0).length+' / 6 对中位数更低';
+const boxRows=[];
+for(let i=0;i<D.boxes.length;i+=3){
+ const [a,b,c]=D.boxes.slice(i,i+3);
+ boxRows.push('<tr><td>'+a.bodies+' × '+a.queries+'</td>'+[a.overlap==='true'?'重叠':'分散',a.p50_us,b.p50_us,c.p50_us,c.p95_us,cmp(+c.p50_us,+a.p50_us)].map(v=>'<td>'+v+'</td>').join('')+'</tr>');
+}
+$('boxes').innerHTML=boxRows.join('');
+function draw(){
+const d=D[$('build').value],s=$('scene').value,k=$('metric').value,rows=d.summary.filter(r=>r.scene===s),[a,b,c,p]=rows;
+const limit=Math.max(...rows.map(r=>r[k]));
+$('cards').innerHTML=card("自适应相对原版",cmp(p[k],a[k]),"含加载器和算法差异")+card("自适应相对 1.0",cmp(p[k],b[k]),"上一正式版")+card("自适应相对新版单线程",cmp(p[k],c[k]),p.parallelUsed?"同算法，仅切换后台":"本场景未采用后台结果");
+$('title').textContent=$('metric').selectedOptions[0].textContent+'　·　越短越好';
+$('chart').innerHTML=rows.map((r,i)=>'<div class="bar"><span>'+names[r.mode]+'</span><div><i style="width:'+100*r[k]/limit+'%;background:'+['#859c9a','#47658e','#b58142','#007259'][i]+'"></i></div><b>'+fmt(r[k],k.endsWith('_ms')?3:k==='allocated_B'?0:1)+'</b></div>').join('');
+$('note').textContent=p.parallelUsed?'相对新版单线程，中位耗时变化 '+cmp(p.p50_ms,c.p50_ms)+'，主线程与后台合计 CPU 变化 '+cmp(p.combined_us,c.combined_us)+'。整刻时间和总计算量可能向不同方向变化。':'这里没有采用后台结果。即使两个窗口的数字不同，也不能把差异归因于并行。';
+$('stats').innerHTML=table(rows,false);
+$('usage').textContent='复用 '+p.reused+' 次，现场计算 '+p.direct+' 次，采用后台 '+p.parallelUsed+' 次。提交 '+p.submitted+' 份，分 '+p.batches+' 批。单批最多有 '+p.contributors+' 个工作线程贡献有效结果。'+($('build').value==='3'?'其中主线程增量修复 '+p.directRepairs+' 次，采用后台增量修复 '+p.parallelRepairs+' 次。':'');
+$('windows').innerHTML=table(d.windows.filter(r=>r.scene===s&&['serial','parallel'].includes(r.mode)),true)
+}
+for (const x of document.querySelectorAll('select'))x.onchange=draw;draw();
+</script></html>
