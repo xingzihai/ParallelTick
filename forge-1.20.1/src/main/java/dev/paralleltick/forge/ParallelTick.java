@@ -47,8 +47,8 @@ public final class ParallelTick {
         allowLive = config.comment("Use verified stable order reuse on the supported Forge installation.",
                         "To disable injection at launch, use -Dparalleltick.disableLive=true.")
                 .worldRestart().define("allowLive", true);
-        workers = config.comment("Worker limit per server session. 0 selects 1 to 4 workers automatically.")
-                .worldRestart().defineInRange("workers", 0, 0, 8);
+        workers = config.comment("Shared workers per server (1-9). 0 selects 1-4 automatically, up to 2 in single-player.")
+                .worldRestart().defineInRange("workers", 0, 0, 9);
         disabledFor = config.comment("If any listed mod ID is loaded, limit profile to server tick times.",
                         "This controls sampling only. Omit the deepProfile JVM option to avoid injecting observers.")
                 .worldRestart().defineListAllowEmpty(List.of("deepDisabledForMods"), List.<String>of(),
@@ -80,7 +80,7 @@ public final class ParallelTick {
         if (old != null) old.close();
         String veto = ProfileGate.DEEP ? "deep-profile" : ProfileGate.OFF ? "jvm-off"
                 : !allowLive.get() ? "world-off" : session.orderVeto();
-        LiveSort.start(server, Boolean.getBoolean("paralleltick.serial") ? 0 : max, veto);
+        LiveSort.start(server, Boolean.getBoolean("paralleltick.serial") ? null : session.workers(), veto);
         LOG.info("ParallelTick {} | detail={}", session.status(LiveSort.stats()), detail(session));
     }
 
@@ -156,12 +156,12 @@ public final class ParallelTick {
                 .then(Commands.literal("routes").executes(ctx -> {
                     var source = ctx.getSource();
                     if (!surveyAllowed(source.getServer())) return failure(source, "诊断已禁用、正在运行或环境未验证。");
-                    return routes.start(source, workerCount());
+                    return routes.start(source, LiveSort.workers(source.getServer()));
                 }))
                 .then(Commands.literal("boxes").executes(ctx -> {
                     var source = ctx.getSource();
                     if (!surveyAllowed(source.getServer())) return failure(source, "诊断已禁用、正在运行或环境未验证。");
-                    return boxes.start(source, workerCount());
+                    return boxes.start(source, LiveSort.workers(source.getServer()));
                 }))
                 .then(Commands.literal("sample")
                         .executes(ctx -> sample(ctx.getSource(), DistanceProbe.MAX_POINTS))
@@ -231,7 +231,7 @@ public final class ParallelTick {
         if (LiveSort.measuring() || session.busy() || (previous != null && !previous.done())) return failure(source, "已有诊断正在运行。");
         if (previous != null) previous.close();
         boolean deep = ProfileGate.DEEP && session.observationAllowed();
-        profiles.put(server, new ObserverHooks(ticks, workerCount(), deep));
+        profiles.put(server, new ObserverHooks(ticks, Math.min(8, session.workers().size()), deep));
         source.sendSuccess(() -> Component.literal((deep ? "深度对照" : "整刻耗时") + "，从下一刻起计时 " + ticks
                 + " 刻，包含诊断开销。用 /paralleltick status 查看结果。"), false);
         return 1;

@@ -12,6 +12,7 @@ from verify import FIELDS, check_snapshot, normalize, require, stats, write
 # Every mode occurs twice in each position. No adjacent modes are identical.
 ORDERS = ('ABC', 'BCA', 'CAB', 'ACB', 'CBA', 'BAC')
 N, WARM = 128, 32
+RELEASE = r'([5-9]|1[0-4])'
 CONTROL = """
     private static boolean previous;
 
@@ -47,26 +48,36 @@ def sequence(version):
     return [modes[letter] for order in ORDERS for letter in order]
 
 
-def previous(version):
-    frozen = ROOT/'bench/prior'/('a'+str(version-1))
+def ranking_sources(alpha):
     names = ['LiveSort.java','Prediction.java','PredictionPool.java']
-    if version >= 6:
+    if alpha >= 5:
         names.append('SortCosts.java')
-    if version >= 7:
+    if alpha >= 6:
         # The previous arm must run its own feedback logic, even when both
         # versions implement the same public scheduling interface.
         names.append('DispatchPolicy.java')
+    if alpha >= 10:
+        # A worker pool belongs to its own arm, including thread lifetime and feedback.
+        names.append('SharedWorkers.java')
+    if alpha >= 14:
+        names.append('WorkBudget.java')
+    return names
+
+
+def previous(version):
+    frozen = ROOT/'bench/prior'/('a'+str(version-1))
+    names = ranking_sources(version-1)
     manifest = names + (['ParallelTick.java'] if version==5 else [])
-    check_snapshot(frozen,len(manifest))
     require(set(manifest)=={s.split()[1] for s in (frozen/'SHA256SUMS').read_text().splitlines()},
             'Unexpected prior source manifest')
+    check_snapshot(frozen,len(manifest))
     return {name:(frozen/name).read_text(encoding='utf-8') for name in names}
 
 
 def adapt(base):
     prop = (base/'gradle.properties').read_text()
-    version = re.findall(r'^modVersion=1\.1\.0-alpha\.([5-9])$',prop,re.M)
-    require(len(version)==1,'Expected Alpha 5 through 9')
+    version = re.findall(r'^modVersion=1\.1\.0-alpha\.'+RELEASE+'$',prop,re.M)
+    require(len(version)==1,'Expected Alpha 5 through 14')
     v = int(version[0])
     src = base/'forge-1.20.1/src'
     main = src/'main/java/dev/paralleltick/forge'
@@ -105,7 +116,7 @@ POLICY = ('policySkip','policyProbe','policyBackoff','policyResume','policySampl
 
 
 def extra_counter(key):
-    return (key=='localLeads' or key.endswith(('Ns','Samples')) or key.startswith(('cost','wave','policy'))) and key not in (
+    return (key=='localLeads' or key.endswith(('Ns','Samples')) or key.startswith(('cost','wave','policy','budget'))) and key not in (
         'costSampling','policy')
 
 
@@ -126,7 +137,7 @@ def checks(mode, scene, before, after, threads, pool, extra, where):
                 require(int(state['waveSamples'])==(int(state['batches'])+16)//17,where+' wave sampling')
             else:
                 require(all(int(state[k])==0 for k in SAMPLED),where+' unexpected detailed samples')
-        if mode == 'serial' or re.fullmatch(r'alpha[6-9]', mode):
+        if mode not in ('alpha4','alpha5','unsampled'):
             require(all(int(state[k])>=0 for k in POLICY),where+' missing scheduling counters')
             batches = int(state['batches'])
             require(int(state['policySamples'])==(batches+7)//8,where+' scheduling cadence')
@@ -180,7 +191,7 @@ def parse(text):
         return ns
 
     require(take('PTMODE')=='PTMODE,current,1' and take('PTWORLD')=='PTWORLD,0,0,0','Wrong world')
-    marker = re.fullmatch(r'PTSCALE,paired([5-9])',take('PTSCALE'))
+    marker = re.fullmatch('PTSCALE,paired'+RELEASE,take('PTSCALE'))
     require(marker is not None,'Unknown release')
     version = int(marker[1])
     previous(version)

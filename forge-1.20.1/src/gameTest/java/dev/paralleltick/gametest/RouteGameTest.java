@@ -96,8 +96,11 @@ public final class RouteGameTest {
                 var server = level.getServer();
                 var op = server.createCommandSourceStack().withLevel(level).withSource(this)
                         .withPosition(new Vec3(pig.getX(), pig.getY(), pig.getZ())).withPermission(2);
+                long before = LiveSort.backgroundLanes(server);
                 int result = server.getCommands().performPrefixedCommand(op, "paralleltick routes");
                 test.assertTrue(result == (live ? 1 : 0), "Route command gate " + result);
+                long issued = LiveSort.backgroundLanes(server) - before;
+                test.assertTrue(live ? issued >= 1 && issued <= 2 : issued == 0, "Shared command lanes " + issued);
                 test.assertTrue(server.getCommands().performPrefixedCommand(op, "paralleltick routes") == 0,
                         "Duplicate command accepted");
                 if (live) {

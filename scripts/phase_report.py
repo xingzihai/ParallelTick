@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild the numerical section of the phase-one release notes from checked CSVs."""
+"""Rebuild the numerical section of the release notes from checked CSVs."""
 import argparse
 import csv
 from pathlib import Path
@@ -110,7 +110,9 @@ def render(version):
         a,b,c = rows[3*i:3*i+3]
         direct, owner, worker = float(c['main_us']), float(b['main_us']), float(b['workers_us'])
         line(b['scene'][4:], *(f'{x:.1f}' for x in (direct, owner, direct-owner, worker)),
-             f'{(direct-owner)*100/worker:.1f}%',a['late'],b['late'])
+             f'{(direct-owner)*100/worker:.1f}%' if worker else '—',a['late'],b['late'])
+    if version>=10:
+        lines.extend(['','未消耗后台 CPU 时不计算比值。原版与模组使用不同进程，差异包含加载器等成本。'])
     lines.extend(['','七个场景按等刻数计入下列总量。进程 CPU 包含编译、垃圾回收等其他工作。',''])
     header('总量','较 '+old,'较串行')
     for metric,label in [('combined_us','主线程和排序线程 CPU'),('process_us','进程 CPU'),('allocated_B','主线程和排序线程分配量')]:
@@ -124,7 +126,7 @@ def render(version):
 
 if __name__=='__main__':
     ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('version',type=int,choices=(7,8,9))
+    ap.add_argument('version',type=int,choices=range(7,15))
     ap.add_argument('--check',action='store_true')
     args=ap.parse_args()
     path=ROOT / 'docs' / f'Alpha{args.version}.md'

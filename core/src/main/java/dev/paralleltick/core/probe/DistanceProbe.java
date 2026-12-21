@@ -4,10 +4,8 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
+import dev.paralleltick.core.live.SharedWorkers;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
@@ -23,7 +21,9 @@ public final class DistanceProbe implements AutoCloseable {
         int[] rank(List<Point> points, int observer);
     }
 
-    private final ThreadPoolExecutor pool;
+    private final SharedWorkers pool;
+    private final boolean ownsWorkers;
+    private volatile boolean closed;
     private final Ranker candidate;
     private boolean busy;
     private String state = "idle";
@@ -32,73 +32,79 @@ public final class DistanceProbe implements AutoCloseable {
         this(workers, DistanceProbe::rank);
     }
 
+    public DistanceProbe(SharedWorkers workers) {
+        pool = Objects.requireNonNull(workers);
+        candidate = DistanceProbe::rank;
+        ownsWorkers = false;
+    }
+
     // Package-private so tests can inject delayed, failing, and incorrect rankers.
     DistanceProbe(int workers, Ranker candidate) {
-        if (workers < 1 || workers > MAX_POINTS) {
-            throw new IllegalArgumentException("workers must be between 1 and " + MAX_POINTS);
-        }
+        if (workers < 1 || workers > MAX_POINTS) throw new IllegalArgumentException("Worker count");
         this.candidate = Objects.requireNonNull(candidate);
-        AtomicInteger ids = new AtomicInteger();
-        pool = new ThreadPoolExecutor(workers, workers, 30, TimeUnit.SECONDS,
-                new ArrayBlockingQueue<>(workers), task -> {
-                    Thread thread = new Thread(null, task, "ParallelTick-probe-" + ids.incrementAndGet(), 0, false);
-                    thread.setDaemon(true);
-                    return thread;
-                });
-        pool.allowCoreThreadTimeOut(true);
+        pool = SharedWorkers.standalone(workers);
+        ownsWorkers = true;
     }
 
     /** Caller owns the list during this call. A rejected request leaves the previous status intact. */
     public synchronized boolean submit(List<Point> snapshot) {
-        if (busy || pool.isShutdown() || snapshot == null
+        if (busy || closed || snapshot == null
                 || snapshot.size() < 2 || snapshot.size() > MAX_POINTS) return false;
         for (Point point : snapshot) {
             if (point == null || !point.finite()) return false;
         }
         List<Point> points = List.copyOf(snapshot);
         int n = points.size();
-        int partitions = Math.min(n, pool.getCorePoolSize());
-        // Each task owns its flags. allOf publishes all of them before the ordered reduction.
+        int partitions = Math.min(n, pool.availableBackground());
+        if (partitions == 0) return false;
         boolean[] differences = new boolean[n];
-        CompletableFuture<?>[] tasks = new CompletableFuture<?>[partitions];
-        busy = true;
-        state = "running n=" + n;
-        for (int part = 0; part < partitions; part++) {
+        AtomicInteger remaining = new AtomicInteger(partitions);
+        AtomicBoolean failed = new AtomicBoolean();
+        if (!pool.submitBackground(partitions, part -> {
             int start = part * n / partitions;
             int end = (part + 1) * n / partitions;
-            tasks[part] = CompletableFuture.runAsync(() -> {
-                // Private to this partition. Restore input order for every stable reference sort.
+            boolean complete = false;
+            try {
                 Integer[] reference = new Integer[n - 1];
-                for (int i = start; i < end && !Thread.currentThread().isInterrupted(); i++) {
+                for (int i = start; i < end; i++) {
+                    if (closed || Thread.currentThread().isInterrupted()) return;
                     int[] order = candidate.rank(points, i);
                     differences[i] = differs(points, i, order, reference);
                 }
-            }, pool);
-        }
-        CompletableFuture.allOf(tasks)
-                .thenApplyAsync(done -> report(differences), pool)
-                .whenComplete((report, error) -> finish(n, report, error));
+                complete = true;
+            } catch (RuntimeException | LinkageError | AssertionError failure) {
+                // Diagnostics fail closed. Keep the shared lane usable for later work.
+            } finally {
+                if (!complete) failed.set(true);
+                // The last lane observes all preceding writes before ordered reduction.
+                if (remaining.decrementAndGet() == 0 && !closed)
+                    finish(failed.get() ? "error n=" + n : report(differences));
+            }
+        })) return false;
+        busy = true;
+        state = "running n=" + n;
         return true;
     }
 
-    private synchronized void finish(int size, String report, Throwable error) {
-        if (pool.isShutdown()) return;
-        state = error == null ? report : "error n=" + size;
+    private synchronized void finish(String report) {
+        if (closed) return;
+        state = report;
         busy = false;
     }
 
     public synchronized boolean isBusy() {
-        return busy && !pool.isShutdown();
+        return busy && !closed;
     }
 
     public synchronized String status() {
-        return state + " workers=" + pool.getCorePoolSize();
+        return state + " workers=" + pool.size();
     }
 
     @Override
     public synchronized void close() {
         state = "closed";
-        pool.shutdownNow();
+        closed = true;
+        if (ownsWorkers) pool.close();
     }
 
     static int[] rank(List<Point> points, int observer) {

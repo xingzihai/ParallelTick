@@ -37,7 +37,7 @@ def render(n):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('version',type=int,choices=(8,9))
+    p.add_argument('version',type=int,choices=range(8,15))
     p.add_argument('--check',action='store_true')
     a=p.parse_args()
     target=ROOT/'docs'/f'ParallelTick-1.1.0-alpha.{a.version}-Experiments.html'

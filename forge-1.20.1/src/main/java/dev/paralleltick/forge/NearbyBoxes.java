@@ -1,5 +1,6 @@
 package dev.paralleltick.forge;
 
+import dev.paralleltick.core.live.SharedWorkers;
 import dev.paralleltick.core.collision.OverlapBatch;
 import dev.paralleltick.core.collision.OverlapBatch.Box;
 import net.minecraft.server.level.ServerLevel;
@@ -39,6 +40,8 @@ public final class NearbyBoxes implements AutoCloseable {
     private final OverlapBatch batch;
 
     public NearbyBoxes(int workers) { batch = new OverlapBatch(workers); }
+
+    public NearbyBoxes(SharedWorkers workers) { batch = new OverlapBatch(workers, 2); }
 
     private static int tick(ServerLevel level) {
         if (!level.getServer().isSameThread()) throw new IllegalStateException("Not the server thread");

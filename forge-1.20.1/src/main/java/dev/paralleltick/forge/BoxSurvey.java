@@ -1,5 +1,6 @@
 package dev.paralleltick.forge;
 
+import dev.paralleltick.core.live.SharedWorkers;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
@@ -19,7 +20,7 @@ final class BoxSurvey {
         Run pending;
         int previous;
         boolean requested;
-        State(int workers) { boxes = new NearbyBoxes(Math.min(2, workers)); }
+        State(SharedWorkers workers) { boxes = new NearbyBoxes(workers); }
     }
     private final Map<MinecraftServer, State> sessions = new ConcurrentHashMap<>();
 
@@ -28,9 +29,13 @@ final class BoxSurvey {
         return state != null && state.pending != null;
     }
 
-    int start(CommandSourceStack source, int workers) {
+    int start(CommandSourceStack source, SharedWorkers workers) {
         MinecraftServer server = source.getServer();
         if (!server.isSameThread()) return 0;
+        if (workers == null || workers.availableBackground() == 0) {
+            source.sendFailure(Component.literal("ParallelTick | 共享线程繁忙，请稍后重试。"));
+            return 0;
+        }
         State state = sessions.computeIfAbsent(server, key -> new State(workers));
         int now = server.getTickCount();
         if (state.pending != null || (state.requested && Integer.compareUnsigned(now - state.previous, 20) < 0)) {

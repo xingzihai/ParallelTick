@@ -52,3 +52,9 @@ python3 -B scripts/tail-report.py results/long --create results/normalized
 ```
 
 归档的 pilot 子目录保留调整中等负载并行门槛前的短测和长测，两者与交付版分开。pilot 中的 alpha3 为内部试验构建，未作为安装包交付。它与交付版只在 LiveSort 的发批次条件和记账上有区别。可在 Alpha 3 原提交的独立源码副本中运行 `patch -p1 < bench/ungated.patch` 复原这一逻辑。重跑其长测后，给 tail-report.py 追加 --pilot。两组长测共享同一次 Alpha 2 对照，短测共享同一对原版和 1.0 对照。每个版本只启动一次进程，复测与试验之间有负载差异，不能将两个进程之间的全部时间变化归因于策略调整。
+
+## 第二阶段逐版对照
+
+Alpha 10 至 14 共用一份新跑的 Mojang 原版对照，避免重复计入样本量。每次交付构建后重新运行 Forge 交叉试验，逐一与原版、本次复测的上版排序以及同版串行比较。使用一个服务端线程、两个排序工作线程。平均耗时从原始游戏刻时长复算，包含极端慢刻。上版对照加载的是上一版本的排序和派发源码，和本版共用 Forge 适配层。没有启动手动命令的场景不衡量这些命令的优化。
+
+开发下一版时，先在未改动源码的 Git 检出目录执行 `python3 -B scripts/freeze-prior.py 11`，将参数改为目标版本。脚本核实 HEAD 和工作树中的排序源码，冻结上一版并更新版本。可在上版 Git 提交仍可用时用 `--rev` 配合 `--verify-only` 复查。归档副本无需 Git 历史即可运行 `bash scripts/check-archive.sh`。

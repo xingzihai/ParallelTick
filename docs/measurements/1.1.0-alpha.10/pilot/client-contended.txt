@@ -1,0 +1,6 @@
+PTCLIENT null-ready
+PTCLIENT creating version=1.1.0-alpha.10
+PTCLIENT ready
+PTCLIENT easy=279 checks=3072 submitted=0
+PTCLIENT dense=279 checks=6144 adopted=0 contributors=0 faults=0
+java.lang.AssertionError: No integrated worker adopted. Check local render pressure.

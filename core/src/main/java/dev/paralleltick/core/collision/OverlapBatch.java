@@ -1,12 +1,9 @@
 package dev.paralleltick.core.collision;
 
+import dev.paralleltick.core.live.SharedWorkers;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Objects;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -61,22 +58,23 @@ public final class OverlapBatch implements AutoCloseable {
     }
 
     private final Thread owner = Thread.currentThread();
-    private final ThreadPoolExecutor[] lanes;
+    private final SharedWorkers workers;
+    private final int maxLanes;
+    private final boolean ownsWorkers;
     private Ticket current;
     private boolean closed;
 
-    public OverlapBatch(int workers) {
-        if (workers < 1 || workers > 16) throw new IllegalArgumentException("Invalid worker count");
-        lanes = new ThreadPoolExecutor[workers];
-        for (int i = 0; i < workers; i++) {
-            String name = "ParallelTick-boxes-" + i;
-            lanes[i] = new ThreadPoolExecutor(1, 1, 5, TimeUnit.SECONDS, new ArrayBlockingQueue<>(1), task -> {
-                Thread t = new Thread(null, task, name, 0, false);
-                t.setDaemon(true);
-                return t;
-            });
-            lanes[i].allowCoreThreadTimeOut(true);
-        }
+    public OverlapBatch(int workers) { this(SharedWorkers.standalone(Math.min(16, workers)), workers, true); }
+
+    public OverlapBatch(SharedWorkers workers) { this(workers, workers.size()); }
+
+    public OverlapBatch(SharedWorkers workers, int maxLanes) { this(workers, maxLanes, false); }
+
+    private OverlapBatch(SharedWorkers workers, int maxLanes, boolean owned) {
+        if (maxLanes < 1 || maxLanes > 16) throw new IllegalArgumentException("Lane count");
+        this.workers = workers;
+        this.maxLanes = Math.min(maxLanes, workers.size());
+        ownsWorkers = owned;
     }
 
     /** Null means unavailable. All work is speculative. Never wait for a ticket. */
@@ -85,15 +83,11 @@ public final class OverlapBatch implements AutoCloseable {
         if (closed || current != null || bodies.length == 0 || bodies.length > MAX_BODIES
                 || queries.length == 0 || queries.length > MAX_QUERIES) return null;
         int words = (bodies.length + 63) >>> 6;
-        int count = Math.min(words, lanes.length);
+        int count = Math.min(words, Math.min(maxLanes, workers.availableBackground()));
+        if (count == 0) return null;
         Ticket t = new Ticket(bodies, queries, tick, words, count);
         current = t;
-        try {
-            for (int i = 0; i < count; i++) {
-                int start = i * words / count, end = (i + 1) * words / count;
-                lanes[i].execute(() -> t.filter(start, end));
-            }
-        } catch (RejectedExecutionException rejected) {
+        if (!workers.submitBackground(count, i -> t.filter(i * words / count, (i + 1) * words / count))) {
             discard(t);
             return null;
         }
@@ -129,7 +123,7 @@ public final class OverlapBatch implements AutoCloseable {
         checkOwner();
         closed = true;
         discard(current);
-        for (var lane : lanes) lane.shutdownNow();
+        if (ownsWorkers) workers.close();
     }
 
     public static final class Ticket {

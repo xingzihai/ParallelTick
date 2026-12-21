@@ -6,7 +6,14 @@ extra=()
 if (( $# == 1 ));then extra=("$(realpath "$1")");fi
 cd "$(dirname "$0")/.."
 # Check the actual files used to compile the controls as well as their timing logs.
-for control in bench/frozen bench/prior bench/prior/a[3-9]; do
+current=$(sed -n 's/^modVersion=//p' gradle.properties)
+[[ "$current" =~ ^1\.1\.0-alpha\.([5-9]|1[0-4])$ ]] || { echo 'Unsupported modVersion' >&2; exit 1; }
+release=${current##*.}
+for control in bench/frozen bench/prior; do
+    (cd "$control" && sha256sum -c SHA256SUMS)
+done
+for (( n=3; n<release; n++ )); do
+    control="bench/prior/a$n"
     (cd "$control" && sha256sum -c SHA256SUMS)
 done
 m=docs/measurements/1.1.0-alpha.3
@@ -29,8 +36,7 @@ python3 -B scripts/scale_report.py docs/measurements/1.1.0-alpha.4 --check-qa --
 python3 -B scripts/crossover.py docs/measurements/1.1.0-alpha.4/cross --check
 python3 -B scripts/scale_chart.py --check
 sha256sum -c artifacts/1.1.0-alpha.{3,4}/SHA256SUMS
-current=$(sed -n 's/^modVersion=//p' gradle.properties)
-for n in $(seq 5 "${current##*.}"); do
+for (( n=5; n<=release; n++ )); do
     version="1.1.0-alpha.$n"
     folder="docs/measurements/$version"
     jar="artifacts/$version/paralleltick-forge-1.20.1-$version.jar"
@@ -49,6 +55,8 @@ done
 if [[ -d docs/measurements/1.1.0-alpha.6/pilot ]]; then
     python3 -B scripts/paired.py docs/measurements/1.1.0-alpha.6/pilot/paired --check
 fi
-if [[ "$current" == 1.1.0-alpha.9 ]]; then
+if (( release >= 9 )); then
     python3 -B scripts/phase_summary.py --check
 fi
+if (( release >= 10 )); then python3 -B scripts/paired.py docs/measurements/1.1.0-alpha.10/pilot/paired --check;fi
+if (( release >= 10 )); then python3 -B scripts/phase_two.py --check;fi

@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 out=$(mktemp -d "${TMPDIR:-/tmp}/pt-overlap.XXXXXXXX")
 trap 'rm -rf "$out"' EXIT
 javac -encoding UTF-8 --release 17 -Xlint:all -Werror -d "$out" \
+  core/src/main/java/dev/paralleltick/core/live/SharedWorkers.java \
   forge-1.20.1/src/gameTest/java/dev/paralleltick/gametest/BoxBatch.java \
   core/src/main/java/dev/paralleltick/core/collision/OverlapBatch.java bench/OverlapBench.java
 java -Xms256m -Xmx256m -Xbatch -XX:ActiveProcessorCount=4 -cp "$out" \

@@ -1,10 +1,7 @@
 package dev.paralleltick.core.navigation;
 
+import dev.paralleltick.core.live.SharedWorkers;
 import java.util.Arrays;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import dev.paralleltick.core.navigation.FlatRoutes.Query;
@@ -21,27 +18,27 @@ public final class RoutePredictions implements AutoCloseable {
 
     private static final int MAX_JOBS = 256;
     private static final int MAX_AGE = 40;
-    private final ThreadPoolExecutor[] lanes;
+    private final SharedWorkers workers;
+    private final int maxLanes;
+    private final boolean ownsWorkers;
     private final Workspace[] scratch;
     private final Thread owner = Thread.currentThread();
     private Batch current;
     private boolean closed;
 
-    public RoutePredictions(int workers) {
-        if (workers < 1 || workers > 16) throw new IllegalArgumentException("Worker count");
-        lanes = new ThreadPoolExecutor[workers];
-        scratch = new Workspace[workers];
-        for (int i = 0; i < workers; i++) {
-            String name = "ParallelTick-route-" + i;
-            lanes[i] = new ThreadPoolExecutor(1, 1, 5, TimeUnit.SECONDS,
-                    new ArrayBlockingQueue<>(1), task -> {
-                        var thread = new Thread(null, task, name, 0, false);
-                        thread.setDaemon(true);
-                        return thread;
-                    });
-            lanes[i].allowCoreThreadTimeOut(true);
-            scratch[i] = new Workspace();
-        }
+    public RoutePredictions(int workers) { this(SharedWorkers.standalone(Math.min(16, workers)), workers, true); }
+
+    public RoutePredictions(SharedWorkers workers) { this(workers, workers.size()); }
+
+    public RoutePredictions(SharedWorkers workers, int maxLanes) { this(workers, maxLanes, false); }
+
+    private RoutePredictions(SharedWorkers workers, int maxLanes, boolean owned) {
+        if (maxLanes < 1 || maxLanes > 16) throw new IllegalArgumentException("Lane count");
+        this.workers = workers;
+        this.maxLanes = Math.min(maxLanes, workers.size());
+        ownsWorkers = owned;
+        scratch = new Workspace[this.maxLanes];
+        Arrays.setAll(scratch, i -> new Workspace());
     }
 
     private void checkOwner() {
@@ -56,21 +53,17 @@ public final class RoutePredictions implements AutoCloseable {
                 || maxAge < 0 || maxAge > MAX_AGE) return null;
         Query[] copy = queries.clone();
         for (Query q : copy) if (q == null || !map.open(q.start()) || !map.open(q.target())) return null;
-        if (current != null) current.canceled = true;
-        int active = Math.min(lanes.length, copy.length);
+        int active = Math.min(copy.length, Math.min(maxLanes, workers.availableBackground()));
+        if (active == 0) return null;
         Batch b = new Batch(tick, maxAge, map, copy, active);
-        current = b;
-        try {
-            for (int lane = 0; lane < active; lane++) {
-                int i = lane;
-                Workspace space = scratch[i];
-                lanes[i].execute(() -> b.run(i, space));
-            }
-            return b;
-        } catch (RejectedExecutionException failure) {
-            close();
+        Workspace[] spaces = scratch;
+        if (!workers.submitBackground(active, i -> b.run(i, spaces[i]))) {
+            b.canceled = true;
             return null;
         }
+        if (current != null) current.canceled = true;
+        current = b;
+        return b;
     }
 
     @Override public void close() {
@@ -79,7 +72,7 @@ public final class RoutePredictions implements AutoCloseable {
         closed = true;
         if (current != null) current.canceled = true;
         current = null;
-        for (var lane : lanes) lane.shutdownNow();
+        if (ownsWorkers) workers.close();
     }
 
     public static final class Batch {

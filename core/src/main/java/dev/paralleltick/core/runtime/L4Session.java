@@ -5,6 +5,7 @@ import dev.paralleltick.core.compat.Feature;
 import dev.paralleltick.core.compat.GameEnvironment;
 import dev.paralleltick.core.probe.DistanceProbe;
 import dev.paralleltick.core.probe.Point;
+import dev.paralleltick.core.live.SharedWorkers;
 import java.util.List;
 
 /** Lives for one server only. The adapter never reaches the worker pool. */
@@ -16,13 +17,15 @@ public final class L4Session<L> implements AutoCloseable {
     private final GameEnvironment environment;
     private final CompatibilityPolicy policy;
     private final DistanceProbe probe;
+    private final SharedWorkers shared;
     private boolean closed;
 
     public L4Session(GameAdapter<L> adapter, int workers) {
         this.adapter = adapter;
         environment = adapter.environment();
         policy = CompatibilityPolicy.l4(adapter.target(), environment, adapter.rules());
-        probe = new DistanceProbe(workers);
+        shared = new SharedWorkers(workers);
+        probe = new DistanceProbe(shared);
     }
 
     public synchronized Submission sample(L level, int limit) {
@@ -35,6 +38,8 @@ public final class L4Session<L> implements AutoCloseable {
         if (points.size() > limit || !probe.submit(points)) return Submission.REJECTED;
         return Submission.ACCEPTED;
     }
+
+    public SharedWorkers workers() { return shared; }
 
     public boolean timingAllowed() { return policy.permits(Feature.SERVER_TIMING); }
 
@@ -65,5 +70,6 @@ public final class L4Session<L> implements AutoCloseable {
     public synchronized void close() {
         closed = true;
         probe.close();
+        shared.close();
     }
 }

@@ -69,8 +69,11 @@ public final class NearbyBoxesGameTest {
                         .withPosition(new Vec3(x + 8, 199, z + 8)).withPermission(4).withSuppressedOutput();
                 live = LiveSort.stats().startsWith("live=true ")
                         && !Boolean.getBoolean("paralleltick.serial") && !Boolean.getBoolean("paralleltick.testVeto");
+                long before = LiveSort.backgroundLanes(server);
                 int started = server.getCommands().performPrefixedCommand(source, "paralleltick boxes");
                 test.assertTrue(started == (live ? 1 : 0), "Diagnostic permission or live veto");
+                long issued = LiveSort.backgroundLanes(server) - before;
+                test.assertTrue(live ? issued >= 1 && issued <= 2 : issued == 0, "Shared command lanes " + issued);
                 test.assertTrue(server.getCommands().performPrefixedCommand(source, "paralleltick boxes") == 0,
                         "Concurrent survey");
                 phase(0, 0);

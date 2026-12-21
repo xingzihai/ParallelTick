@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the Alpha 5 through 9 reports from the independently verified benchmark tables."""
+"""Render the Alpha 5 through 14 reports from the independently verified benchmark tables."""
 import argparse
 import csv
 import json
@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 
 from scale import SCENES
+from paired import RELEASE
 
 ROOT = Path(__file__).resolve().parents[1]
 METRICS = ('p50_ms', 'p95_ms', 'p99_ms', 'step_p50_ms', 'step_p95_ms',
@@ -97,6 +98,9 @@ def render(folder, version):
         src = src.replace('同世界中每种模式各计时 768 刻。',
                           '本页只测村民感知排序，不能推算碰撞、寻路或全服承载能力。'
                           '同世界中每种模式各计时 768 刻。')
+    if version >= 10:
+        src = src.replace('同世界中每种模式各计时 768 刻。',
+                          '同世界中每种模式各计时 768 刻。零提交表示本场景没有派发排序任务，耗时变化不能归因于后台排序。')
     src = src.replace('/* INSERT_DATA */', raw.replace('<', r'\u003c'))
     return src.replace('@VERSION@', str(version)).encode('utf-8')
 
@@ -106,9 +110,9 @@ if __name__ == '__main__':
     ap.add_argument('folder', type=Path)
     ap.add_argument('--check', action='store_true')
     args = ap.parse_args()
-    match = re.fullmatch(r'1\.1\.0-alpha\.([5-9])', args.folder.name)
+    match = re.fullmatch(r'1\.1\.0-alpha\.'+RELEASE, args.folder.name)
     if not match:
-        ap.error('Expected a 1.1.0-alpha.5 through 1.1.0-alpha.9 measurement directory')
+        ap.error('Expected a 1.1.0-alpha.5 through 1.1.0-alpha.14 measurement directory')
     output = ROOT/'docs'/f'ParallelTick-{args.folder.name}-Performance.html'
     content = render(args.folder, int(match[1]))
     if args.check:

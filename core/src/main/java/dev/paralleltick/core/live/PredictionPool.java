@@ -1,11 +1,6 @@
 package dev.paralleltick.core.live;
 
 import java.util.Arrays;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.LongAdder;
 
 /**
@@ -14,22 +9,19 @@ import java.util.concurrent.atomic.LongAdder;
  */
 public final class PredictionPool implements AutoCloseable {
     public static final int MAX_JOBS = 64;
-    private static final AtomicInteger IDS = new AtomicInteger();
-    private final ThreadPoolExecutor executor;
-    private final int workers;
+    private final SharedWorkers executor;
+    private final boolean ownsWorkers;
+    private volatile boolean closed;
     private final LongAdder failures = new LongAdder();
     private final LongAdder completed = new LongAdder();
 
-    public PredictionPool(int workers) {
-        if (workers < 1 || workers > 8) throw new IllegalArgumentException("Worker count");
-        this.workers = workers;
-        executor = new ThreadPoolExecutor(workers, workers, 15, TimeUnit.SECONDS,
-                new ArrayBlockingQueue<>(workers), task -> {
-                    Thread t = new Thread(null, task, "ParallelTick-order-" + IDS.incrementAndGet(), 0, false);
-                    t.setDaemon(true);
-                    return t;
-                }, new ThreadPoolExecutor.AbortPolicy());
-        executor.allowCoreThreadTimeOut(true);
+    public PredictionPool(int workers) { this(new SharedWorkers(workers), true); }
+
+    public PredictionPool(SharedWorkers workers) { this(workers, false); }
+
+    private PredictionPool(SharedWorkers workers, boolean owned) {
+        executor = java.util.Objects.requireNonNull(workers);
+        ownsWorkers = owned;
     }
 
     /** IDs only describe an earlier candidate order. IDs never authorize a result. */
@@ -135,19 +127,12 @@ public final class PredictionPool implements AutoCloseable {
         Job[] jobs = Arrays.copyOf(source, n);
         for (Job job : jobs) if (job == null) throw new IllegalArgumentException("Missing job");
         frame.sealed = true;
-        int lanes = Math.min(workers,n);
-        if (executor.isShutdown() || executor.getQueue().remainingCapacity() < lanes) return false;
+        int lanes = Math.min(executor.size(), n);
+        if (closed) return false;
         if (frame.sample != null) frame.dispatch = System.nanoTime();
-        try {
-            for (int lane = 0; lane < lanes; lane++) {
-                final int first = lane;
-                executor.execute(() -> run(frame, jobs, first, lanes));
-            }
-            return true;
-        } catch (RejectedExecutionException busy) {
-            frame.cancel();
-            return false;
-        }
+        if (executor.submitOrder(lanes, first -> run(frame, jobs, first, lanes))) return true;
+        frame.cancel();
+        return false;
     }
 
     // Scratch space belongs only to the daemon thread, never to a server or a job.
@@ -164,7 +149,7 @@ public final class PredictionPool implements AutoCloseable {
         int measured = 0, published = 0;
         try {
             Scratch local = LOCAL.get();
-            for (int i = first; i < jobs.length && !frame.cancelled; i += stride) {
+            for (int i = first; i < jobs.length && !frame.cancelled && !closed; i += stride) {
                 Job job = jobs[i];
                 if (job.abandoned) continue;
                 long before = local.work.repairs();
@@ -179,7 +164,7 @@ public final class PredictionPool implements AutoCloseable {
                     job.missing = true;
                     continue;
                 }
-                if (job.abandoned || frame.cancelled) continue;
+                if (job.abandoned || frame.cancelled || closed) continue;
                 job.repaired = local.work.repairs() != before;
                 job.worker = Thread.currentThread().getId();
                 job.result = answer;
@@ -193,8 +178,11 @@ public final class PredictionPool implements AutoCloseable {
             if (sample != null) sample.record(delay, measured, compute);
         }
     }
-    public int activeWorkers() { return executor.getPoolSize(); }
+    public int activeWorkers() { return executor.activeWorkers(); }
     public long completed() { return completed.sum(); }
     public long failures() { return failures.sum(); }
-    @Override public void close() { executor.shutdownNow(); }
+    @Override public void close() {
+        closed = true;
+        if (ownsWorkers) executor.close();
+    }
 }

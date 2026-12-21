@@ -73,7 +73,7 @@ def status(line, enabled, version, reason='jvm-off', detailed=False):
     require(int(data['applied']) == sum(int(data[k]) for k in ('direct', 'reused', 'parallelUsed')),
             'Inconsistent call breakdown')
     sampling = enabled and (version.endswith('.5') or detailed)
-    if int(version[-1]) >= 6:
+    if int(version.rsplit('.', 1)[1]) >= 6:
         require(int(data['policyWaves'])<=int(data['batches'])<=int(data['policyWaves'])+1, 'Wave accounting')
         require(0<=int(data['policyFullUsed'])<=int(data['parallelUsed']), 'Full sort accounting')
         require(0<=int(data['policySamples'])<=int(data['batches']), 'Timing accounting')
@@ -96,6 +96,9 @@ def check_build(lines, number):
         suites += ('OverlapBatch',)
     if number >= 9:
         suites += ('RoutePredictions',)
+    if number >= 10:
+        suites += ('SharedWorkers',)
+        exact(lines, 'PT_PROBE interrupted=true assertion=true recovered=true')
     for name in suites:
         one(lines, name + 'Test passed')
     for task in ('performanceCheck', 'orderPerformanceCheck', 'probePerformanceCheck'):
@@ -131,9 +134,9 @@ def check_natural(lines, enabled):
 def check_server(lines, enabled, version, detailed=False):
     live = str(enabled).lower()
     one(lines, 'BUILD SUCCESSFUL')
-    if int(version[-1]) >= 6:
-        n = int(version[-1])
-        one(lines, f'All {8 + n} required tests passed')
+    if int(version.rsplit('.', 1)[1]) >= 6:
+        n = int(version.rsplit('.', 1)[1])
+        one(lines, f'All {8 + min(n, 9)} required tests passed')
         if n >= 7:
             workload = fields(one(lines, f'PT_WORKLOAD live={live} checks=320'))
             require(workload['workload']=='done' and workload['ticks']=='24/24'
@@ -199,7 +202,7 @@ def check_client(lines, enabled, version):
     require(int(sensors['verified']) >= 352 and int(sensors['parallelUsed']) == used,
             'Incomplete client checks')
     if enabled:
-        key = 'policySamples' if int(version[-1]) >= 6 else 'costSamples'
+        key = 'policySamples' if int(version.rsplit('.', 1)[1]) >= 6 else 'costSamples'
         require(int(sensors[key]) > 0, 'Missing integrated cost samples')
 
 
@@ -223,17 +226,17 @@ def check_srg(lines, active, version, sha, entries):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('folder', type=Path, help='Archive directory named 1.1.0-alpha.5 through 1.1.0-alpha.9')
+    parser.add_argument('folder', type=Path, help='Archive directory named 1.1.0-alpha.4 through 1.1.0-alpha.14')
     parser.add_argument('--jar', type=Path, required=True)
     parser.add_argument('--collect', type=Path, help='Raw build.log, qa.log, off.log and srg/ directory')
     parser.add_argument('--clients', type=Path, help='Parent of aN-on and aN-off directories')
     args = parser.parse_args()
     version = args.folder.name
-    if not re.fullmatch(r'1\.1\.0-alpha\.[4-9]', version):
-        parser.error('Expected an Alpha 4 through 9 archive directory')
+    if not re.fullmatch(r'1\.1\.0-alpha\.(?:[4-9]|1[0-4])', version):
+        parser.error('Expected an Alpha 4 through 14 archive directory')
     if bool(args.collect) != bool(args.clients):
         parser.error('Use --collect and --clients together')
-    number = int(version[-1])
+    number = int(version.rsplit('.', 1)[1])
     check_jar(args.jar, args.folder / 'core', version)
     if number == 4:
         require(not args.collect, 'Alpha 4 archive is read-only')
@@ -250,6 +253,8 @@ def main():
             require('dev/paralleltick/core/live/SortCosts.class' in jar.namelist(), 'Missing SortCosts')
             if number >= 7:
                 require('dev/paralleltick/core/profile/Workload.class' in jar.namelist(), 'Workload missing')
+            if number >= 10:
+                require('dev/paralleltick/core/live/SharedWorkers.class' in jar.namelist(), 'Shared pool missing')
             if number >= 9:
                 require('dev/paralleltick/forge/RouteSurvey.class' in jar.namelist(), 'RouteSurvey missing')
             if number >= 8:

@@ -23,6 +23,7 @@ public final class ProbeTest {
         runSamples();
         testIsolation();
         testFailureAndMismatch();
+        testIncompleteSample();
         testReduction();
         testStop();
         System.out.println("ProbeTest passed");
@@ -125,6 +126,25 @@ public final class ProbeTest {
             check(probe.submit(TIES), "recovery after failure");
             await(probe, "mismatch n=7 mismatches=1 first=0");
         }
+    }
+
+    private static void testIncompleteSample() throws Exception {
+        for (boolean interrupt : new boolean[]{false, true}) {
+            AtomicBoolean first = new AtomicBoolean(true);
+            try (DistanceProbe probe = new DistanceProbe(1, (points, observer) -> {
+                if (first.getAndSet(false)) {
+                    if (!interrupt) throw new AssertionError("injected ranker failure");
+                    Thread.currentThread().interrupt();
+                }
+                return DistanceProbe.rank(points, observer);
+            })) {
+                check(probe.submit(TIES), "accepted incomplete sample");
+                await(probe, "error n=7");
+                check(probe.submit(TIES), "retry complete sample");
+                await(probe, "ok n=7 mismatches=0");
+            }
+        }
+        System.out.println("PT_PROBE interrupted=true assertion=true recovered=true");
     }
 
     private static void testReduction() throws Exception {

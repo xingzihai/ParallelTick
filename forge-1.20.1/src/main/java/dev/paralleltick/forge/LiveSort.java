@@ -1,5 +1,6 @@
 package dev.paralleltick.forge;
 
+import dev.paralleltick.core.live.SharedWorkers;
 import dev.paralleltick.core.client.RenderBudget;
 import dev.paralleltick.core.profile.Workload;
 import dev.paralleltick.core.live.Prediction;
@@ -31,6 +32,8 @@ public final class LiveSort {
     private static final int MIN = 64, MIN_PARALLEL = 128, MIN_PEERS = 8, MAX_OBSERVERS = 512;
     private final MinecraftServer server;
     private final PredictionPool pool;
+    private final SharedWorkers workers;
+    private final boolean ownsWorkers;
     private final String reason;
     private final SortCosts costs;
     private boolean measuredWave;
@@ -49,7 +52,7 @@ public final class LiveSort {
     // Scan is bounded by the slot cache. The much smaller job cap applies
     // only after checking that each observer is actually in the snapshot.
     private final Slot[] targets = new Slot[MAX_OBSERVERS];
-    private final long[] contributors = new long[8];
+    private final long[] contributors = new long[16];
     private PredictionPool.Frame frame;
     private long applied, submitted, fallback, rejected, dropped, bypass, failures;
     private long reused, direct, parallel, parallelRepairs, batches, late, invalid, cooldowns;
@@ -73,21 +76,32 @@ public final class LiveSort {
         }
     }
 
-    private LiveSort(MinecraftServer server, int workers, String veto) {
+    private LiveSort(MinecraftServer server, SharedWorkers workers, String veto, boolean owned) {
         this.server = server;
         if (veto == null && !Installed.class.isAssignableFrom(NearestLivingEntitySensor.class))
             veto = "not-injected";
         reason = veto == null ? "verified" : veto;
         costs = new SortCosts(veto == null && Boolean.parseBoolean(
                 System.getProperty("paralleltick.costSampling", "false")));
-        pool = veto == null && workers > 0 ? new PredictionPool(workers) : null;
+        this.workers = workers;
+        ownsWorkers = owned;
+        pool = veto == null && workers != null ? new PredictionPool(workers) : null;
         lastTick = server.getTickCount();
     }
 
+    // Standalone entry for replay fixtures. Normal Forge sessions own their pool.
     static void start(MinecraftServer server, int workers, String veto) {
+        start(server, workers > 0 ? new SharedWorkers(workers) : null, veto, true);
+    }
+
+    static void start(MinecraftServer server, SharedWorkers workers, String veto) {
+        start(server, workers, veto, false);
+    }
+
+    private static void start(MinecraftServer server, SharedWorkers workers, String veto, boolean owned) {
         LiveSort previous = LOCAL.get();
         if (previous != null) stop(previous.server);
-        LOCAL.set(new LiveSort(server, workers, veto));
+        LOCAL.set(new LiveSort(server, workers, veto, owned));
     }
 
     static void stop(MinecraftServer server) {
@@ -98,6 +112,7 @@ public final class LiveSort {
         state.slots.clear();
         state.policies.clear();
         if (state.pool != null) state.pool.close();
+        if (state.ownsWorkers && state.workers != null) state.workers.close();
     }
 
     private boolean enabled() { return !suspended && reason.equals("verified"); }
@@ -113,9 +128,13 @@ public final class LiveSort {
     private Workload workload;
     private String lastWorkload = "workload=idle";
 
-    static boolean surveyEnabled(MinecraftServer server) {
+    static SharedWorkers workers(MinecraftServer server) {
         LiveSort s = LOCAL.get();
-        return s != null && s.server == server && s.enabled() && s.pool != null;
+        return s != null && s.server == server && s.enabled() && s.pool != null ? s.workers : null;
+    }
+
+    static boolean surveyEnabled(MinecraftServer server) {
+        return workers(server) != null;
     }
 
     static boolean measuring() {
@@ -154,6 +173,11 @@ public final class LiveSort {
         return s == null ? "inactive" : s.feedback() + " " + s.costs.stats();
     }
 
+    public static long backgroundLanes(MinecraftServer server) {
+        var shared = workers(server);
+        return shared == null ? 0 : shared.backgroundLanes();
+    }
+
     public static String stats() {
         LiveSort s = LOCAL.get();
         if (s == null) return "live=false reason=inactive";
@@ -161,6 +185,8 @@ public final class LiveSort {
                 + " applied=" + s.applied + " submitted=" + s.submitted + " fallback=" + s.fallback
                 + " rejected=" + s.rejected + " throttled=" + s.dropped + " bypass=" + s.bypass
                 + " faults=" + (s.failures + (s.pool == null ? 0 : s.pool.failures()))
+                + " backgroundLanes=" + backgroundLanes(s.server)
+                + " workerLimit=" + (s.pool == null ? 0 : s.workers.size())
                 + " orderThreads=" + (s.pool == null ? 0 : s.pool.activeWorkers())
                 + " reused=" + s.reused + " direct=" + s.direct + " parallelUsed=" + s.parallel
                 + " directRepairs=" + s.work.repairs() + " parallelRepairs=" + s.parallelRepairs

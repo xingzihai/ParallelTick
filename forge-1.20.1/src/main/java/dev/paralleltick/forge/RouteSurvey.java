@@ -1,5 +1,6 @@
 package dev.paralleltick.forge;
 
+import dev.paralleltick.core.live.SharedWorkers;
 import com.mojang.logging.LogUtils;
 import dev.paralleltick.core.navigation.FlatRoutes.Profile;
 import dev.paralleltick.core.navigation.FlatRoutes.Query;
@@ -31,7 +32,7 @@ public final class RouteSurvey {
         int last;
         boolean requested;
         Run pending;
-        State(int workers) { this.workers = new RoutePredictions(Math.min(2, Math.max(1, workers))); }
+        State(SharedWorkers workers) { this.workers = new RoutePredictions(workers, 2); }
     }
 
     /** Keep every sampled state on the server thread. Workers get only the numeric surface. */
@@ -114,9 +115,13 @@ public final class RouteSurvey {
         return 0;
     }
 
-    int start(CommandSourceStack source, int workers) {
+    int start(CommandSourceStack source, SharedWorkers workers) {
         var server = source.getServer();
         if (!server.isSameThread() || busy(server)) return fail(source, "无法开始路径诊断。");
+        if (workers == null || workers.availableBackground() == 0) {
+            source.sendFailure(Component.literal("ParallelTick | 共享线程繁忙，请稍后重试。"));
+            return 0;
+        }
         State state = sessions.computeIfAbsent(server, ignored -> new State(workers));
         int tick = server.getTickCount();
         if (state.requested && Integer.compareUnsigned(tick - state.last, 20) < 0)
