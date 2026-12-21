@@ -137,6 +137,10 @@ public final class PolicyGameTest {
             long backoff = delta(after, "policyBackoff"), skip = delta(after, "policySkip");
             long probe = delta(after, "policyProbe"), resume = delta(after, "policyResume");
             long invalid = delta(after, "invalid"), late = delta(after, "late");
+            long orders = delta(after, "budgetOrder"), lanes = delta(after, "budgetLanes");
+            test.assertTrue(orders == delta(after, "batches") && lanes >= orders
+                    && lanes <= orders * counter(after, "workerLimit"), "Order budget " + after);
+            System.out.println("PT_BUDGET_ORDER live=" + adaptive + " orders=" + orders + " lanes=" + lanes + " mismatches=0");
             test.assertTrue(checks == OBSERVERS * TICKS && counter(after, "faults") == 0, after);
             if (adaptive) {
                 test.assertTrue(recovering && backoff > 0 && skip > 0 && probe > 0, "Policy never probed " + after);

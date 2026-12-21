@@ -43,8 +43,12 @@ def arms(version):
     return ('alpha'+str(version-1), 'alpha'+str(version), 'unsampled' if version==5 else 'serial')
 
 
-def sequence(version):
-    modes = dict(zip('ABC', arms(version)))
+def sequence(version, rotation=0):
+    # Keep the six orders. Rotate their mode labels between fresh JVMs so
+    # periodic stalls at a fixed global tick are not charged to one mode.
+    require(rotation in (0,1,2), 'Bad rotation')
+    names = arms(version)
+    modes = dict(zip('ABC', names[rotation:]+names[:rotation]))
     return [modes[letter] for order in ORDERS for letter in order]
 
 
@@ -74,7 +78,7 @@ def previous(version):
     return {name:(frozen/name).read_text(encoding='utf-8') for name in names}
 
 
-def adapt(base):
+def adapt(base, rotation=0):
     prop = (base/'gradle.properties').read_text()
     version = re.findall(r'^modVersion=1\.1\.0-alpha\.'+RELEASE+'$',prop,re.M)
     require(len(version)==1,'Expected Alpha 5 through 14')
@@ -99,10 +103,11 @@ def adapt(base):
     replace(main/'mixin/LiveSensorMixin.java','LiveSort.apply(','dev.paralleltick.forge.BenchControl.apply(')
     replace(bench/'benchmark/ForgeFixture.java','LiveSort.stats()','BenchControl.stats()')
     p = bench/'benchmark/TickSeries.java'
-    replace(p,'PTSCALE,paired',f'PTSCALE,paired{v}')
+    suffix = f',r{rotation}' if rotation else ''
+    replace(p,'PTSCALE,paired',f'PTSCALE,paired{v}{suffix}')
     replace(p,'N = 384, W = 128',f'N = {N}, W = {WARM}')
     replace(p,'pre = 2;', 'pre = 3;')
-    modes = list(arms(v)) + sequence(v)
+    modes = list(arms(v)) + sequence(v, rotation)
     replace(p,'{"serial","parallel","serial","parallel","parallel","serial","parallel","serial","serial","parallel"}',
             '{'+','.join('"'+mode+'"' for mode in modes)+'}')
 
@@ -178,7 +183,7 @@ def checks(mode, scene, before, after, threads, pool, extra, where):
     return dict(threads=threads,contributors=contributors,costSampling=after.get('costSampling',''),**counters)
 
 
-def parse(text):
+def parse(text, rotation=0):
     rows = iter(text.splitlines())
 
     def take(tag):
@@ -194,11 +199,12 @@ def parse(text):
         return ns
 
     require(take('PTMODE')=='PTMODE,current,1' and take('PTWORLD')=='PTWORLD,0,0,0','Wrong world')
-    marker = re.fullmatch('PTSCALE,paired'+RELEASE,take('PTSCALE'))
+    suffix = f',r{rotation}' if rotation else ''
+    marker = re.fullmatch('PTSCALE,paired'+RELEASE+suffix,take('PTSCALE'))
     require(marker is not None,'Unknown release')
     version = int(marker[1])
     previous(version)
-    schedule = sequence(version)
+    schedule = sequence(version, rotation)
     results = []
     for scene in SCENES:
         for ix, mode in enumerate(schedule):
@@ -250,9 +256,9 @@ def comparison(base,current,group):
                 workers_us=current['workers_us'],adopted=current['parallelUsed'])
 
 
-def compute(folder,dest):
+def compute(folder,dest,rotation=0):
     text = normalize(folder/'paired.log',SCENES)
-    version,rows = parse(text)
+    version,rows = parse(text,rotation)
     if version >= 7:
         for r in rows:
             if r['mode'] == 'alpha6':
@@ -292,20 +298,21 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('out',type=Path)
     ap.add_argument('--offline',action='store_true')
+    ap.add_argument('--rotation',type=int,choices=(0,1,2), default=0, help='Rotate measured arm labels, keeping warm-up order fixed')
     action = ap.add_mutually_exclusive_group()
     action.add_argument('--create',type=Path)
     action.add_argument('--check',action='store_true')
     args = ap.parse_args()
     if args.create:
         args.create.mkdir(parents=True,exist_ok=False)
-        compute(args.out,args.create)
+        compute(args.out,args.create,args.rotation)
     elif args.check:
         with tempfile.TemporaryDirectory() as t:
-            compute(args.out,Path(t))
+            compute(args.out,Path(t),args.rotation)
             for f in Path(t).iterdir():
                 require(f.read_bytes()==(args.out/f.name).read_bytes(),f.name+' inconsistent')
     else:
-        run(args,'paired',adapt)
+        run(args,'paired',lambda base: adapt(base,args.rotation))
 
 
 if __name__=='__main__':

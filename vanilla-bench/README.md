@@ -58,3 +58,24 @@ python3 -B scripts/tail-report.py results/long --create results/normalized
 Alpha 10 至 14 共用一份新跑的 Mojang 原版对照，避免重复计入样本量。每次交付构建后重新运行 Forge 交叉试验，逐一与原版、本次复测的上版排序以及同版串行比较。使用一个服务端线程、两个排序工作线程。平均耗时从原始游戏刻时长复算，包含极端慢刻。上版对照加载的是上一版本的排序和派发源码，和本版共用 Forge 适配层。没有启动手动命令的场景不衡量这些命令的优化。
 
 开发下一版时，先在未改动源码的 Git 检出目录执行 `python3 -B scripts/freeze-prior.py 11`，将参数改为目标版本。脚本核实 HEAD 和工作树中的排序源码，冻结上一版并更新版本。可在上版 Git 提交仍可用时用 `--rev` 配合 `--verify-only` 复查。归档副本无需 Git 历史即可运行 `bash scripts/check-archive.sh`。
+
+### Alpha 14 额外复测
+
+在首轮结束、其他性能或游戏测试已经退出后，使用同一份代码再次执行以下命令。目标目录须为空或尚未创建，原版使用首轮对照。归档时 `repeat` 与 `paired` 并列，两个目录各自保存自己的计数和每刻时长。运行 `python3 -B scripts/repeat_report.py --check` 可复核第二阶段文档的双轮对照。
+
+```sh
+python3 -B scripts/paired.py /path/to/new-run --offline
+python3 -B scripts/paired.py /path/to/new-run --create /path/to/results/1.1.0-alpha.14/repeat
+python3 -B scripts/paired.py /path/to/results/1.1.0-alpha.14/repeat --check
+```
+
+### 均衡窗口位置的三轮对照
+
+从 Alpha 14 起，`scripts/release-check.sh` 会在首轮后再启动两次 Forge，生成 `Comparison.md`。额外的同顺序复测保留为诊断记录，不参与三轮汇总。已完成首轮的目录可单独执行以下命令。
+
+```sh
+bash scripts/rotate.sh /path/to/new-rotations /path/to/results/1.1.0-alpha.14 --offline
+python3 -B scripts/balanced.py --data /path/to/results/1.1.0-alpha.14
+```
+
+在 18 个窗口内，所有六种排列各出现一次，每个三窗口小组都包含全部三种模式。各进程保持预热顺序不变，仅循环改变计时窗口对应的模式。逐一核对每个场景、每个窗口的分配，要求三个进程中上版、本版、串行各出现一次。每组保留全部 16,128 个计时刻。若复测时只跑首轮，周期性慢刻会落在固定窗口，需在解释均值时说明。

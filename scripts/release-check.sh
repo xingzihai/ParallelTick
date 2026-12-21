@@ -29,7 +29,8 @@ python3 -B scripts/scale.py "$out/control" --variants vanilla --server "$server"
 python3 -B scripts/vanilla_report.py "$out/control" --create "$archive/vanilla"
 python3 -B scripts/paired.py "$out/paired" "${@:3}"
 python3 -B scripts/paired.py "$out/paired" --create "$archive/paired"
-python3 -B scripts/paired.py "$archive/paired" --check
+bash scripts/rotate.sh "$out/rotations" "$archive" "${@:3}"
+python3 -B scripts/balanced.py --data "$archive" | tee "$archive/Comparison.md"
 mkdir -p "$archive/overlap"
 bash scripts/overlap-bench.sh "$archive/overlap/samples.csv" > "$archive/overlap/summary.csv"
 python3 -B scripts/check-overlap.py "$archive/overlap"
@@ -42,6 +43,7 @@ python3 -B scripts/check-index.py "$archive/index"
 mkdir -p "$archive/terrain"
 bash scripts/terrain-bench.sh "$archive/terrain/samples.csv" > "$archive/terrain/summary.csv"
 python3 -B scripts/check-terrain.py "$archive/terrain"
+bash scripts/budget-matrix.sh > "$archive/budget.csv"
 for mode in qa off detailed;do
     extra=()
     if [[ $mode == off ]];then extra+=(-PdisableLive); fi
@@ -63,5 +65,8 @@ for mode in qa off detailed;do
     grep -q '^PT_SHARED frames=[0-9]* checked=256' "$out/$mode.log"
     grep -q '^PT_INDEX reused=.* mismatches=0' "$out/$mode.log"
     python3 -B scripts/check-terrain.py "$archive/terrain" --game "$out/$mode.log"
+    for kind in ORDER BOXES ROUTES DIRECT;do
+        grep -q "^PT_BUDGET_${kind} live=$dispatch .*mismatches=0" "$out/$mode.log"
+    done
     grep -q "All 17 required tests passed" "$out/$mode.log"
 done

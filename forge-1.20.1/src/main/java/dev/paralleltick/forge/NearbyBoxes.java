@@ -73,12 +73,16 @@ public final class NearbyBoxes implements AutoCloseable {
     }
 
     public Prediction submit(ServerLevel level, AABB region, List<AABB> queries) {
+        tick(level);
+        return submit(level, region, queries, level.getEntitiesOfClass(LivingEntity.class, region), Integer.MAX_VALUE);
+    }
+
+    Prediction submit(ServerLevel level, AABB region, List<AABB> queries, List<LivingEntity> bodies, int lanes) {
         int now = tick(level);
-        List<LivingEntity> bodies = level.getEntitiesOfClass(LivingEntity.class, region);
         if (!supported(bodies.size(), queries.size())) return null;
         try {
             Box area = copy(region);
-            var t = batch.submitIndexed(bounds(bodies), queries(queries), now);
+            var t = batch.submitIndexed(bounds(bodies), queries(queries), now, lanes);
             return t == null ? null : new Prediction(level, area, bodies, t);
         } catch (IllegalArgumentException invalid) {
             return null;
@@ -115,6 +119,15 @@ public final class NearbyBoxes implements AutoCloseable {
                 discard(prediction);
             }
         }
+        return rows(outcome, hits, bodies, queries);
+    }
+
+    static Result direct(ServerLevel level, List<LivingEntity> bodies, List<AABB> queries) {
+        tick(level);
+        return rows(Outcome.UNAVAILABLE, null, bodies, queries);
+    }
+
+    private static Result rows(Outcome outcome, OverlapBatch.Hits hits, List<LivingEntity> bodies, List<AABB> queries) {
         ArrayList<List<LivingEntity>> rows = new ArrayList<>(queries.size());
         int i = 0;
         for (AABB q : queries) {

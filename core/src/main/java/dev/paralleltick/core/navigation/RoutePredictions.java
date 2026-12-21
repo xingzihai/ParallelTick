@@ -47,13 +47,18 @@ public final class RoutePredictions implements AutoCloseable {
 
     /** Reject instead of queueing if a preceding batch is still running. */
     public Batch submit(int tick, int maxAge, Surface map, Query[] queries) {
+        return submit(tick, maxAge, map, queries, maxLanes);
+    }
+
+    public Batch submit(int tick, int maxAge, Surface map, Query[] queries, int limit) {
         checkOwner();
         if (closed || (current != null && current.remaining.get() != 0)) return null;
         if (map == null || queries == null || queries.length == 0 || queries.length > MAX_JOBS
                 || maxAge < 0 || maxAge > MAX_AGE) return null;
         Query[] copy = queries.clone();
         for (Query q : copy) if (q == null || !map.open(q.start()) || !map.open(q.target())) return null;
-        int active = Math.min(copy.length, Math.min(maxLanes, workers.availableBackground()));
+        if (limit < 1) return null;
+        int active = Math.min(Math.min(limit, copy.length), Math.min(maxLanes, workers.availableBackground()));
         if (active == 0) return null;
         Batch b = new Batch(tick, maxAge, map, copy, active);
         Workspace[] spaces = scratch;

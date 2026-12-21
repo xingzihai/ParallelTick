@@ -1,6 +1,7 @@
 package dev.paralleltick.forge;
 
 import dev.paralleltick.core.live.SharedWorkers;
+import dev.paralleltick.core.live.WorkBudget;
 import dev.paralleltick.core.client.RenderBudget;
 import dev.paralleltick.core.profile.Workload;
 import dev.paralleltick.core.live.Prediction;
@@ -33,6 +34,7 @@ public final class LiveSort {
     private final MinecraftServer server;
     private final PredictionPool pool;
     private final SharedWorkers workers;
+    private final WorkBudget budget;
     private final boolean ownsWorkers;
     private final String reason;
     private final SortCosts costs;
@@ -86,6 +88,7 @@ public final class LiveSort {
         costs = new SortCosts(veto == null && Boolean.parseBoolean(
                 System.getProperty("paralleltick.costSampling", "false")));
         this.workers = workers;
+        budget = new WorkBudget(workers == null ? 0 : workers.size());
         ownsWorkers = owned;
         pool = veto == null && workers != null ? new PredictionPool(workers) : null;
         lastTick = server.getTickCount();
@@ -129,6 +132,10 @@ public final class LiveSort {
 
     private Workload workload;
     private String lastWorkload = "workload=idle";
+
+    static WorkBudget budget(MinecraftServer server) {
+        return workers(server) == null ? null : LOCAL.get().budget;
+    }
 
     static SharedWorkers workers(MinecraftServer server) {
         LiveSort s = LOCAL.get();
@@ -198,6 +205,7 @@ public final class LiveSort {
                 + " cooldowns=" + s.cooldowns + " maxContributors=" + s.maxContributors
                 + " completed=" + (s.pool == null ? 0 : s.pool.completed())
                 + " " + s.feedback() + " " + s.costs.stats()
+                + " " + s.budget.stats()
                 + " policy=" + (!s.enabled() ? "off" : s.pool == null ? "serial" : "adaptive");
     }
 
@@ -247,6 +255,8 @@ public final class LiveSort {
             frame = null;
             policyWaves++;
             policyFullUsed += fullUsed;
+            int interval = active.valuableCadence(count, fullUsed);
+            if (interval != 0) budget.valuedOrder(lastTick, interval);
             switch (active.finish(lastTick, count, fullUsed)) {
                 case BACKOFF -> { cooldowns++; policyBackoff++; }
                 case RESUME -> policyResume++;
@@ -404,11 +414,6 @@ public final class LiveSort {
     }
 
     private void launch(ServerLevel level, LivingEntity observer, List<LivingEntity> list, int now, int interval) {
-        if (RenderBudget.shouldYield(server)) {
-            attempted = true;
-            dropped++;
-            return;
-        }
         var bucket = policies.computeIfAbsent(level, ignored -> new DispatchPolicy()).group(list.size(), interval);
         int limit = bucket.allowance(now);
         if (limit == 0) {
@@ -420,6 +425,11 @@ public final class LiveSort {
         boolean measure = bucket.sampleNext();
         int eligible = 0;
         long begin = measure ? System.nanoTime() : 0;
+        int idle = workers.availableBackground();
+        if (!budget.ready(idle, RenderBudget.shouldYield(server))) {
+            dropped++;
+            return;
+        }
         // Only include observers with demonstrated work at this cadence.
         // The current observer was marked seen this tick and is excluded.
         for (Slot peer : slots.values()) {
@@ -469,7 +479,8 @@ public final class LiveSort {
         }
         if (sample) data.sampleTo(costs.sink());
         long built = sample ? System.nanoTime() : 0;
-        if (!pool.submit(data,jobs,count)) {
+        int lanes = budget.orderLanes(now, idle, list.size(), count, bucket.cautious());
+        if (lanes == 0 || !pool.submit(data, jobs, count, lanes)) {
             dropped++;
             finishWave();
             return;
@@ -480,6 +491,7 @@ public final class LiveSort {
         if (measure) dispatchTime = submittedAt-begin;
         localLeads += local;
         bucket.submitted();
+        budget.ordered(now, lanes);
         active = bucket;
         if (bucket.probing()) policyProbe++;
         measuredWave = sample;

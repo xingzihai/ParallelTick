@@ -1,10 +1,14 @@
 package dev.paralleltick.forge;
 
 import dev.paralleltick.core.live.SharedWorkers;
+import dev.paralleltick.core.live.WorkBudget;
+import dev.paralleltick.core.live.WorkBudget.Survey;
+import dev.paralleltick.core.client.RenderBudget;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
 import java.util.ArrayList;
 import java.util.List;
@@ -14,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /** Permission-gated, opt-in, one-shot occupancy survey. No automatic world scans. */
 final class BoxSurvey {
     private record Run(CommandSourceStack source, ServerLevel level, AABB area, List<AABB> queries,
-                       NearbyBoxes.Prediction prediction, int tick) {}
+                       NearbyBoxes.Prediction prediction, int tick, WorkBudget budget, String direct) {}
     private static final class State {
         final NearbyBoxes boxes;
         Run pending;
@@ -32,8 +36,10 @@ final class BoxSurvey {
     int start(CommandSourceStack source, SharedWorkers workers) {
         MinecraftServer server = source.getServer();
         if (!server.isSameThread()) return 0;
-        if (workers == null || workers.availableBackground() == 0) {
-            source.sendFailure(Component.literal("ParallelTick | 共享线程繁忙，请稍后重试。"));
+        WorkBudget budget = LiveSort.budget(server);
+        int idle = workers == null ? 0 : workers.availableBackground();
+        if (budget == null || !budget.ready(idle, RenderBudget.shouldYield(server))) {
+            source.sendFailure(Component.literal("ParallelTick | 共享线程繁忙或正在为渲染退让，请稍后重试。"));
             return 0;
         }
         State state = sessions.computeIfAbsent(server, key -> new State(workers));
@@ -54,12 +60,21 @@ final class BoxSurvey {
             }
         }
         ServerLevel level = source.getLevel();
-        var prediction = state.boxes.submit(level, area, queries);
+        var bodies = level.getEntitiesOfClass(LivingEntity.class, area);
+        int lanes = budget.boxLanes(now, idle, bodies.size(), queries.size());
+        if (lanes == WorkBudget.DIRECT) {
+            String text = summary(NearbyBoxes.direct(level, bodies, queries), null);
+            state.pending = new Run(source, level, area, queries, null, now, budget, text);
+            source.sendSuccess(() -> Component.literal("ParallelTick | 小批次已在主线程完成，刻末报告。"), false);
+            return 1;
+        }
+        var prediction = lanes == 0 ? null : state.boxes.submit(level, area, queries, bodies, lanes);
         if (prediction == null) {
             source.sendFailure(Component.literal("ParallelTick | 无可用批次。区域内需有 1 到 4096 个有效生物。"));
             return 0;
         }
-        state.pending = new Run(source, level, area, queries, prediction, now);
+        budget.surveyed(Survey.BOXES, now, lanes);
+        state.pending = new Run(source, level, area, queries, prediction, now, budget, null);
         source.sendSuccess(() -> Component.literal("ParallelTick | 已提交当前区块的 64 个包围盒查询。"), false);
         return 1;
     }
@@ -69,32 +84,39 @@ final class BoxSurvey {
         State state = sessions.get(server);
         if (state == null) return;
         Run run = state.pending;
-        if (run == null || (server.getTickCount() == run.tick && !run.prediction.ready())) return;
+        if (run == null || (run.prediction != null && server.getTickCount() == run.tick && !run.prediction.ready())) return;
         state.pending = null;
+        boolean accepted = false;
         try {
             if (server.getLevel(run.level.dimension()) == run.level && LiveSort.surveyEnabled(server)) {
-                finish(state, run);
+                String message = run.direct;
+                if (run.prediction != null) {
+                    var result = state.boxes.resolve(run.prediction, run.level, run.area, run.queries);
+                    accepted = result.outcome() == NearbyBoxes.Outcome.ACCEPTED;
+                    message = summary(result, run.prediction);
+                }
+                String text = message;
+                run.source.sendSuccess(() -> Component.literal(text), false);
             }
         } catch (RuntimeException | LinkageError failure) {
             System.getLogger(BoxSurvey.class.getName()).log(System.Logger.Level.WARNING,
                     "Abandoned occupancy survey", failure);
         } finally {
             state.boxes.discard(run.prediction);
+            if (run.prediction != null) run.budget.resolved(Survey.BOXES, accepted);
         }
     }
 
-    private static void finish(State state, Run run) {
-        var result = state.boxes.resolve(run.prediction, run.level, run.area, run.queries);
+    private static String summary(NearbyBoxes.Result result, NearbyBoxes.Prediction prediction) {
         int peak = 0, occupied = 0;
         for (var row : result.rows()) {
             peak = Math.max(peak, row.size());
             if (!row.isEmpty()) occupied++;
         }
-        String message = "ParallelTick | 区域生物 " + result.bodies() + "，有生物的格子 " + occupied
+        return "ParallelTick | 区域生物 " + result.bodies() + "，有生物的格子 " + occupied
                 + "/64，单格最多 " + peak + "，有效工作线程 " + result.workers()
-                + "，索引复用 " + (result.outcome() == NearbyBoxes.Outcome.ACCEPTED ? run.prediction.reusedBodies() : 0)
-                + "，" + result.outcome();
-        run.source.sendSuccess(() -> Component.literal(message), false);
+                + "，索引复用 " + (prediction != null && result.outcome() == NearbyBoxes.Outcome.ACCEPTED ? prediction.reusedBodies() : 0)
+                + "，" + (prediction == null ? "主线程即时查询" : result.outcome());
     }
 
     void close(MinecraftServer server) {

@@ -105,6 +105,8 @@ def check_build(lines, number):
         suites += ('OverlapIndex',)
     if number >= 13:
         suites += ('TerrainRevision',)
+    if number >= 14:
+        suites += ('WorkBudget',)
     for name in suites:
         one(lines, name + 'Test passed')
     for task in ('performanceCheck', 'orderPerformanceCheck', 'probePerformanceCheck'):
@@ -176,6 +178,16 @@ def check_server(lines, enabled, version, detailed=False):
         if n >= 13:
             exact(lines,'PT_TERRAIN sameMask=true rollback=true sections=2 shortcut=true command='+live)
             one(lines, 'PT_TERRAIN_COST pairs=32')
+        if n >= 14:
+            order = fields(one(lines,'PT_BUDGET_ORDER live='+live))
+            require(order['mismatches']=='0' and (0 < int(order['orders']) <= int(order['lanes'])
+                    if enabled else order['orders']==order['lanes']=='0'), 'Order budget mismatch')
+            for kind in ('BOXES','ROUTES'):
+                budget = fields(one(lines,'PT_BUDGET_'+kind+' live='+live))
+                require(budget['mismatches']=='0' and int(budget['batches'])==int(enabled)
+                        and (1 <= int(budget['lanes']) <= 2 if enabled else budget['lanes']=='0'),
+                        'Invalid diagnostic budget')
+            exact(lines,'PT_BUDGET_DIRECT live='+live+' boxes='+str(int(enabled))+' lanes=0 mismatches=0')
         for label in ('PT_ISOLATION checks=3072','PT_ADAPT checks=1024'):
             rec = fields(one(lines,label))
             require(rec['live']==live and rec['faults']==rec['mismatches']=='0',label)
@@ -274,6 +286,8 @@ def main():
                 require('dev/paralleltick/core/collision/OverlapIndex.class' in jar.namelist(), 'Missing collision/OverlapIndex')
             if number >= 13:
                 require('dev/paralleltick/core/navigation/TerrainRevision.class' in jar.namelist(), 'Missing navigation/TerrainRevision')
+            if number >= 14:
+                require('dev/paralleltick/core/live/WorkBudget.class' in jar.namelist(), 'Missing live/WorkBudget')
             if number >= 10:
                 require('dev/paralleltick/core/live/SharedWorkers.class' in jar.namelist(), 'Shared pool missing')
             if number >= 9:

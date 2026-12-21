@@ -26,7 +26,17 @@ public final class NearbyBoxesGameTest {
         new Trial(test).start();
     }
 
-    private static final class Trial {
+    private static final class Trial implements net.minecraft.commands.CommandSource {
+        private boolean direct;
+        @Override public void sendSystemMessage(net.minecraft.network.chat.Component text) {
+            String result = text.getString();
+            if (result.contains("区域生物 192，有生物的格子 1/64，单格最多 192，有效工作线程 0")
+                    && result.contains("主线程即时查询")) direct = true;
+        }
+        @Override public boolean acceptsSuccess() { return true; }
+        @Override public boolean acceptsFailure() { return true; }
+        @Override public boolean shouldInformAdmins() { return false; }
+
         private final GameTestHelper test;
         private final ServerLevel level;
         private final int x, z;
@@ -60,6 +70,8 @@ public final class NearbyBoxesGameTest {
             try {
                 for (int i = 0; i < 192; i++) spawn(2 + (i % 16) * .75, 2 + (i / 16));
                 spawn(16.75, 8); // Enter from the neighboring chunk.
+                // The command covers 193 bodies. Keep the inner 192-body index fixture unchanged.
+                spawn(.5, .5);
                 for (int i = 0; i < 64; i++) {
                     double a = x + 1.5 + (i % 8) * 1.5, b = z + 1.5 + (i / 8) * 1.5;
                     queries.add(new AABB(a, 198, b, a + 1.5, 201, b + 1.5));
@@ -71,9 +83,11 @@ public final class NearbyBoxesGameTest {
                 live = LiveSort.stats().startsWith("live=true ")
                         && !Boolean.getBoolean("paralleltick.serial") && !Boolean.getBoolean("paralleltick.testVeto");
                 long before = LiveSort.backgroundLanes(server);
+                String snapshot = LiveSort.stats();
                 int started = server.getCommands().performPrefixedCommand(source, "paralleltick boxes");
                 test.assertTrue(started == (live ? 1 : 0), "Diagnostic permission or live veto");
                 long issued = LiveSort.backgroundLanes(server) - before;
+                BudgetChecks.issued(test, snapshot, "Boxes", issued, live);
                 test.assertTrue(live ? issued >= 1 && issued <= 2 : issued == 0, "Shared command lanes " + issued);
                 test.assertTrue(server.getCommands().performPrefixedCommand(source, "paralleltick boxes") == 0,
                         "Concurrent survey");
@@ -145,7 +159,8 @@ public final class NearbyBoxesGameTest {
                         System.out.println("PT_BOX_COST accepted=2 captureNs=" + captureNs
                                 + " resolveNs=" + resolveNs + " directNs=" + directNs);
                         System.out.println("PT_BOXES workers=2 accepted=2 stale=5 busy=1 queries=512 mismatches=0 command=" + live);
-                        test.succeed();
+                        // Wait past the normal operator command cooldown.
+                        test.runAfterDelay(21, this::tiny);
                     }
                 } catch (RuntimeException | Error ex) {
                     close();
@@ -169,6 +184,33 @@ public final class NearbyBoxesGameTest {
                 for (int j = 0; j < row.size(); j++) {
                     if (reference.get(j) != row.get(j)) throw new AssertionError("Reference order " + i + "/" + j);
                 }
+            }
+        }
+
+        private void tiny() {
+            try {
+                for (int i = 0; i < 192; i++) spawn(3, 3);
+                var server = level.getServer();
+                var op = server.createCommandSourceStack().withLevel(level).withSource(this)
+                        .withPosition(new Vec3(x + 8, 199, z + 8)).withPermission(4);
+                String before = LiveSort.stats();
+                long lanes = LiveSort.backgroundLanes(server);
+                int started = server.getCommands().performPrefixedCommand(op, "paralleltick boxes");
+                test.assertTrue(started == (live ? 1 : 0), "Tiny survey gate");
+                if (live) test.assertTrue(server.getCommands().performPrefixedCommand(op, "paralleltick workload 20") == 0,
+                        "Direct survey failed to retain the diagnostic lock");
+                String after = LiveSort.stats();
+                long light = BudgetChecks.count(after, "budgetLight") - BudgetChecks.count(before, "budgetLight");
+                test.assertTrue(light == started && LiveSort.backgroundLanes(server) == lanes, "Tiny survey issued work");
+                test.runAfterDelay(1, () -> {
+                    close();
+                    test.assertTrue(direct == live, "Tiny occupancy summary");
+                    System.out.println("PT_BUDGET_DIRECT live=" + live + " boxes=" + light + " lanes=0 mismatches=0");
+                    test.succeed();
+                });
+            } catch (RuntimeException | Error ex) {
+                close();
+                throw ex;
             }
         }
 

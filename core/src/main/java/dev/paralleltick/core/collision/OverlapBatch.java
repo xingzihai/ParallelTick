@@ -80,20 +80,25 @@ public final class OverlapBatch implements AutoCloseable {
 
     /** Null means unavailable. All work is speculative. Never wait for a ticket. */
     public Ticket submit(Box[] bodies, Box[] queries, int tick) {
-        return submit(bodies, queries, tick, false);
+        return submit(bodies, queries, tick, false, maxLanes);
     }
 
     /** Reuse the last accepted numeric index. No change to the take contract. */
     public Ticket submitIndexed(Box[] bodies, Box[] queries, int tick) {
-        return submit(bodies, queries, tick, true);
+        return submitIndexed(bodies, queries, tick, maxLanes);
     }
 
-    private Ticket submit(Box[] bodies, Box[] queries, int tick, boolean indexed) {
+    public Ticket submitIndexed(Box[] bodies, Box[] queries, int tick, int limit) {
+        return submit(bodies, queries, tick, true, limit);
+    }
+
+    private Ticket submit(Box[] bodies, Box[] queries, int tick, boolean indexed, int limit) {
         checkOwner();
         if (closed || current != null || bodies.length == 0 || bodies.length > MAX_BODIES
                 || queries.length == 0 || queries.length > MAX_QUERIES) return null;
         int words = (bodies.length + 63) >>> 6;
-        int count = Math.min(words, Math.min(maxLanes, workers.availableBackground()));
+        if (limit < 1) return null;
+        int count = Math.min(Math.min(limit, words), Math.min(maxLanes, workers.availableBackground()));
         if (count == 0) return null;
         Ticket t = new Ticket(bodies, queries, tick, words, count, indexed, previous);
         current = t;

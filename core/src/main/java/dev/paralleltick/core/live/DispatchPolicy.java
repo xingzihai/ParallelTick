@@ -46,6 +46,14 @@ public final class DispatchPolicy {
 
         public boolean probing() { return delay != 0; }
 
+        public boolean cautious() { return probing() || strikes != 0; }
+
+        /** Reserve capacity only after repeated measurements of a useful wave. */
+        public int valuableCadence(int sent, int full) {
+            return !probing() && observations >= 3 && 2 * full >= sent && local * full >= 2 * launch
+                    ? cadence : 0;
+        }
+
         /** Unsigned difference handles an int tick counter crossing its sign bit. */
         public int allowance(int now) {
             if (delay == 0) return PredictionPool.MAX_JOBS;

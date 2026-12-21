@@ -64,5 +64,17 @@ fi
 if (( release >= 9 )); then
     python3 -B scripts/phase_summary.py --check
 fi
-if (( release >= 10 )); then python3 -B scripts/paired.py docs/measurements/1.1.0-alpha.10/pilot/paired --check;fi
-if (( release >= 10 )); then python3 -B scripts/phase_two.py --check;fi
+if (( release >= 10 )); then
+    python3 -B scripts/paired.py docs/measurements/1.1.0-alpha.10/pilot/paired --check
+    python3 -B scripts/phase_two.py --check
+fi
+if (( release >= 14 )); then
+    data=docs/measurements/1.1.0-alpha.14
+    bash scripts/budget-matrix.sh | cmp - "$data/budget.csv"
+    python3 -B scripts/paired.py "$data/repeat" --check
+    python3 -B scripts/repeat_report.py --check
+    for r in 1 2; do
+        python3 -B scripts/paired.py "$data/r$r" --rotation "$r" --check
+    done
+    python3 -B scripts/balanced.py --check
+fi

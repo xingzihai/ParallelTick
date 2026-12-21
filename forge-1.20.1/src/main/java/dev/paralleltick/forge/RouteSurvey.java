@@ -1,6 +1,9 @@
 package dev.paralleltick.forge;
 
 import dev.paralleltick.core.live.SharedWorkers;
+import dev.paralleltick.core.live.WorkBudget;
+import dev.paralleltick.core.live.WorkBudget.Survey;
+import dev.paralleltick.core.client.RenderBudget;
 import com.mojang.logging.LogUtils;
 import dev.paralleltick.core.navigation.FlatRoutes.Profile;
 import dev.paralleltick.core.navigation.FlatRoutes.Query;
@@ -109,7 +112,7 @@ public final class RouteSurvey {
     }
 
     private record Run(CommandSourceStack source, Slice captured, int tick, long captureNs,
-                       long launchNs, Query[] jobs, RoutePredictions.Batch batch) {}
+                       long launchNs, Query[] jobs, RoutePredictions.Batch batch, WorkBudget budget) {}
 
     boolean busy(MinecraftServer server) {
         State state = sessions.get(server);
@@ -142,8 +145,10 @@ public final class RouteSurvey {
     int start(CommandSourceStack source, SharedWorkers workers) {
         var server = source.getServer();
         if (!server.isSameThread() || busy(server)) return fail(source, "无法开始路径诊断。");
-        if (workers == null || workers.availableBackground() == 0) {
-            source.sendFailure(Component.literal("ParallelTick | 共享线程繁忙，请稍后重试。"));
+        WorkBudget budget = LiveSort.budget(server);
+        int idle = workers == null ? 0 : workers.availableBackground();
+        if (budget == null || !budget.ready(idle, RenderBudget.shouldYield(server))) {
+            source.sendFailure(Component.literal("ParallelTick | 共享线程繁忙或正在为渲染退让，请稍后重试。"));
             return 0;
         }
         State state = sessions.computeIfAbsent(server, ignored -> new State(workers));
@@ -163,10 +168,12 @@ public final class RouteSurvey {
             Query[] jobs = targets(map, start);
             if (jobs.length < 2) return fail(source, "同区块同高度需要至少两个距离达到四格的开阔目标。");
             long prepared = System.nanoTime();
-            var batch = state.workers.submit(tick, TTL, map, jobs);
+            int lanes = budget.routeLanes(tick, idle, jobs.length);
+            var batch = lanes == 0 ? null : state.workers.submit(tick, TTL, map, jobs, lanes);
             if (batch == null) return fail(source, "未提交路径任务。");
+            budget.surveyed(Survey.ROUTES, tick, lanes);
             state.pending = new Run(source, captured, tick, prepared-begin,
-                    System.nanoTime()-prepared, jobs, batch);
+                    System.nanoTime()-prepared, jobs, batch, budget);
             source.sendSuccess(() -> Component.literal("已在当前区块提交平面寻路诊断，结果仅供观察。"), false);
             return 1;
         } catch (RuntimeException failure) {
@@ -185,6 +192,7 @@ public final class RouteSurvey {
         if (now == run.tick) return;
         boolean expired = Integer.compareUnsigned(now - run.tick, TTL) > 0;
         if (!expired && !run.batch.finished()) return;
+        boolean verified = false;
         try {
             var original = run.captured;
             if (expired || !LiveSort.surveyEnabled(server) || run.batch.contributors() == 0) {
@@ -202,6 +210,7 @@ public final class RouteSurvey {
                 if (run.batch.length(now, current, i, run.jobs[i]) > 0) found++;
             }
             long check = System.nanoTime() - begin;
+            verified = true;
             String text = "ParallelTick | 仅平面模型，预测可达 " + found + "/" + run.jobs.length
                     + "，工作线程 " + run.batch.contributors() + "，耗时（微秒） 采集 " + run.captureNs/1000
                     + "，启动与提交 " + run.launchNs/1000 + "，最长分片 " + run.batch.longestSearchNanos()/1000
@@ -210,6 +219,7 @@ public final class RouteSurvey {
         } catch (RuntimeException failure) {
             LOG.warn("Cannot verify route sample", failure);
         } finally {
+            run.budget.resolved(Survey.ROUTES, verified);
             state.pending = null;
         }
     }

@@ -190,12 +190,17 @@ public final class PredictionPool implements AutoCloseable {
 
     /** Start multiple independent lanes. No future joins and no caller-runs policy. */
     public boolean submit(Frame frame, Job[] source, int n) {
+        return submit(frame, source, n, executor.size());
+    }
+
+    public boolean submit(Frame frame, Job[] source, int n, int limit) {
+        if (limit < 1) return false;
         if (frame.sealed || frame.count != frame.ids.length || n < 1 || n > source.length || n > MAX_JOBS)
             throw new IllegalArgumentException("Frame or job count");
         Job[] jobs = Arrays.copyOf(source, n);
         for (Job job : jobs) if (job == null) throw new IllegalArgumentException("Missing job");
         frame.sealed = true;
-        int lanes = Math.min(executor.size(), n);
+        int lanes = Math.min(limit, Math.min(executor.size(), n));
         if (closed) return false;
         if (frame.sample != null) frame.dispatch = System.nanoTime();
         if (executor.submitOrder(lanes, first -> run(frame, jobs, first, lanes))) return true;

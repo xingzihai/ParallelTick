@@ -1,20 +1,22 @@
-# ParallelTick 1.1.0-alpha.13
+# ParallelTick 1.1.0-alpha.14
 
 Minecraft Java 1.20.1 · Forge 47.4.10 · JDK 17 · L4 实验版
 
 同一区块里的多名村民需要感知大量相同目标时，服务端把后续观察者的距离排序分给多个工作线程，自己继续执行当前调用。每份结果都要用当前调用的真实候选、当前距离和原始下标验证。任务过期或没赶上时，主线程立即算一次。所有候选查询、可见性记忆、AI 决策和写入仍按原版顺序运行。
 
-Alpha 13 按需寻路诊断在地形变化时尽早丢弃过期地图，保留完整的采用前复查。权限等级 2 的管理员可用 `/paralleltick workload 600` 采集整刻和排序负载，`/paralleltick boxes` 检查同区块生物分布，`/paralleltick routes` 验证当前平面上的预测。三项命令分别运行。[负载报告](docs/Workload.md) · [包围盒实验](docs/Overlap.md) · [寻路实验](docs/Routes.md)
+Alpha 14 调度器根据空闲线程和近期采用情况调整排序与按需诊断的分片数。权限等级 2 的管理员可用 `/paralleltick workload 600` 采集整刻和排序负载，`/paralleltick boxes` 检查同区块生物分布，`/paralleltick routes` 验证当前平面上的预测。三项命令分别运行。[负载报告](docs/Workload.md) · [包围盒实验](docs/Overlap.md) · [寻路实验](docs/Routes.md)
+
+**选版建议**　[三轮轮换对照](docs/Phase2.md)中，Alpha 14 七场景平均每刻 3.073 毫秒，较独立原版减少 14.9%，较同轮 Alpha 13 增加 5.4%。以排序性能为先时，建议优先试用 [Alpha 13](docs/Alpha13.md)（[安装包](artifacts/1.1.0-alpha.13/paralleltick-forge-1.20.1-1.1.0-alpha.13.jar)）。Alpha 14 供验证多模块调度。下方排序交互图只覆盖首轮。碰撞与寻路仍是手动诊断。
 
 **试用范围**　后台收益集中在同一区块内多名村民需要同时大幅重排的压力场景。正常 AI 调度的静止交易区没有后台派发。请先核对下方的适用条件和实测报告。详细计时默认关闭，需要分析时用 `-Dparalleltick.costSampling=true` 启动后执行 `/paralleltick costs`。
 
-[下载 Forge 1.20.1 实验版](artifacts/1.1.0-alpha.13/paralleltick-forge-1.20.1-1.1.0-alpha.13.jar) · [校验值](artifacts/1.1.0-alpha.13/SHA256SUMS) · [本版实测与限制](docs/Alpha13.md) · [排序对照](docs/ParallelTick-1.1.0-alpha.13-Performance.html) · [离线专项实验](docs/ParallelTick-1.1.0-alpha.13-Experiments.html)
+[下载 Forge 1.20.1 实验版](artifacts/1.1.0-alpha.14/paralleltick-forge-1.20.1-1.1.0-alpha.14.jar) · [校验值](artifacts/1.1.0-alpha.14/SHA256SUMS) · [本版实测与限制](docs/Alpha14.md) · [排序对照](docs/ParallelTick-1.1.0-alpha.14-Performance.html) · [离线专项实验](docs/ParallelTick-1.1.0-alpha.14-Experiments.html)
 
 [长期目标与开发计划](docs/Roadmap.md) · [第二阶段结果](docs/Phase2.md) · [第一阶段结果](docs/Phase1.md) · [验证指南](docs/Qualification.md) · [调度与保真设计](docs/ParallelTick-Design.md) · [测试方法](vanilla-bench/README.md) · [客户端](docs/Client.md) · [模组兼容](compat-srg/README.md) · [Alpha 9 结果](docs/Alpha9.md) · [Alpha 8 结果](docs/Alpha8.md) · [Alpha 7 结果](docs/Alpha7.md) · [Alpha 6 结果](docs/Alpha6.md) · [Alpha 5 结果](docs/Alpha5.md) · [Alpha 4 结果](docs/Alpha4.md) · [Alpha 3 历史结果](docs/Results.md)
 
 ## 试用和回滚
 
-1. 备份存档，关闭游戏或服务器。移出旧版，将 `paralleltick-forge-1.20.1-1.1.0-alpha.13.jar` 单独放入目标 Forge 实例的 mods。单机装在本地客户端，联机要安装在服务器上才能影响模拟。
+1. 备份存档，关闭游戏或服务器。移出旧版，将 `paralleltick-forge-1.20.1-1.1.0-alpha.14.jar` 单独放入目标 Forge 实例的 mods。单机装在本地客户端，联机要安装在服务器上才能影响模拟。
 2. 默认支持仅含 Minecraft 1.20.1、Forge 47.4.10 和 ParallelTick 的三项清单。加载其他模组、其他 Forge 小版本、深度观察模式或未能注入时会关闭这条优化路径。控制台日志中的 reason 会说明原因。
 3. 有管理权限时运行 `/paralleltick status`。分别在活动前后采集。只有 `parallelUsed` 增加才能说明后台顺序已经被采用。实际游戏中的感知调度较分散，达不到并行门槛时该值会持续为零。
 4. 需要保留复用及本地排序、关闭后台预测时，添加 JVM 参数 `-Dparalleltick.serial=true` 并重启。需要完全取消实时注入时用 `-Dparalleltick.disableLive=true`。要回滚，退出并换回 1.0.0，两个版本不能同装。本模组没有新增存档格式。
@@ -25,6 +27,7 @@ Alpha 13 按需寻路诊断在地形变化时尽早丢弃过期地图，保留�
 |---|---|
 | live、policy | 实时路径是否可用，策略为 adaptive、serial 或 off |
 | applied | 采用优化顺序的总次数，等于 reused、direct 与 parallelUsed 三项之和。这个字段从 1.1 起含义有变化 |
+| budgetOrder、budgetLanes、budgetLight | 排序批次、排序与两项空间诊断的分片总数、小型包围盒直接计算次数。详见[调度预算](docs/WorkBudget.md) |
 | sharedFrames | 已提交并共用实体编号数组的批次数。详见[快照说明](docs/SharedFrames.md) |
 | reused | 上一次排列经当前完整校验后仍然有效 |
 | direct | 主线程用当前距离计算并验证了新排列 |
@@ -56,12 +59,12 @@ Alpha 13 按需寻路诊断在地形变化时尽早丢弃过期地图，保留�
 ```sh
 (cd bench/frozen && sha256sum -c SHA256SUMS)
 (cd bench/prior && sha256sum -c SHA256SUMS)
-bash scripts/check-archive.sh /path/to/paralleltick-forge-1.20.1-1.1.0-alpha.13.jar
+bash scripts/check-archive.sh /path/to/paralleltick-forge-1.20.1-1.1.0-alpha.14.jar
 bash scripts/check-core.sh
 ./gradlew clean build
 ./gradlew -PgameTests :forge-1.20.1:runGameTestServer
-python3 -B scripts/qualify.py docs/measurements/1.1.0-alpha.13 --jar /path/to/paralleltick-forge-1.20.1-1.1.0-alpha.13.jar
-python3 -B scripts/paired.py docs/measurements/1.1.0-alpha.13/paired --check
+python3 -B scripts/qualify.py docs/measurements/1.1.0-alpha.14 --jar /path/to/paralleltick-forge-1.20.1-1.1.0-alpha.14.jar
+python3 -B scripts/paired.py docs/measurements/1.1.0-alpha.14/paired --check
 bash scripts/box-bench.sh
 ```
 
