@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 from balanced import LABELS, SCENES, ROOT, arms, parse, require
 from scale_report import read_run
-from density import SIZES
+from density import SIZES, parse as density_parse
 
 OPEN,CLOSE='<!-- target -->','<!-- end target -->'
 
@@ -67,32 +67,69 @@ def goal(folder):
     return lines
 
 
-def ladder(folder):
-    data=folder/'density/summary.csv'
-    with data.open(newline='') as f:
+def density_groups(folder):
+    with (folder/'density/summary.csv').open(newline='') as f:
         rows=list(csv.DictReader(f))
+    if folder.name=='1.1.0-alpha.16':
+        return rows
+    # Each arm occupies each measured window position once across the two JVMs.
+    windows=density_parse((folder/'density/paired.log').read_text(),False)
+    windows+=density_parse((folder/'reverse/paired.log').read_text(),False,True)
+    for row in rows:
+        if row['mode']=='vanilla':
+            continue
+        subset=[w for w in windows if w['mode']==row['mode'] and w['count']==int(row['count'])]
+        times=sorted(t for w in subset for t in w['times'])
+        n=len(times)
+        require(n==576,'Incomplete density crossover')
+        row.update(n=str(n),total_ns=sum(times),mean_ms=sum(times)/n/1e6,
+                   p99_ms=times[(99*n-1)//100]/1e6,
+                   main_us=sum(w['main'] for w in subset)/n/1000)
+    return rows
+
+
+def ladder(folder):
+    version=int(folder.name.rsplit('.',1)[1])
+    rows=density_groups(folder)
     with (folder/'density-single/summary.csv').open(newline='') as f:
         single=list(csv.DictReader(f))
     require(len(rows)==3*len(SIZES) and len(single)==len(SIZES),'Missing density groups')
+    schedule=('每档每组 288 个计时刻，保留慢刻。两组官方原版分别采用单逻辑 CPU 绑定和正常调度。'
+              'α15 和 α16 在同一 Forge 实例交替执行。' if version==16 else
+              '两组官方原版每档各 288 刻。Forge 在两个独立进程中交替运行两版，第二次反转每个位置的版本。'
+              '每版每档合计 576 个计时刻，保留所有慢刻。两张表均报告每刻算术均值。')
     lines=['## 同区块盔甲架压力测试','',
            '该专项不计入上面的七场景总分。每个实体都是普通、无重力、非标记的原版盔甲架。'
            '每层最多 16 × 16 个，全部位于同一 16³ 区段。场景中没有矿车或玩家。'
            '游戏自行执行实体 Tick，每个计时窗口前后核对所有实体的位置、存活与年龄。'
-           '每档每组 288 个计时刻，保留慢刻。两组官方原版分别采用单逻辑 CPU 绑定和正常调度。'
-           'α15 和 α16 在同一 Forge 实例交替执行。该场景没有后台排序任务。','',
-           '| 实体 | 单路原版 ms | 常规原版 ms | α15 ms | α16 ms | 对单路 | 对常规 | 对 α15 | α16 P99 ms | α16 主线程 CPU ms |',
+           +schedule+'该场景没有后台排序任务。','',
+           f'| 实体 | 单路原版 ms | 常规原版 ms | α{version-1} ms | α{version} ms | 对单路 | 对常规 | 对 α{version-1} | α{version} P99 ms | α{version} 主线程 CPU ms |',
            '| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |']
     for i,count in enumerate(SIZES):
         a,b,c=rows[3*i:3*i+3]
-        require([r['mode'] for r in (a,b,c)]==['vanilla','alpha15','alpha16'] and
-                all(int(r['count'])==count and r['n']=='288' for r in (a,b,c)), 'Mismatched density rows')
+        require([r['mode'] for r in (a,b,c)]==['vanilla',f'alpha{version-1}',f'alpha{version}'] and
+                all(int(r['count'])==count for r in (a,b,c)) and a['n']=='288' and b['n']==c['n']==('288' if version==16 else '576'), 'Mismatched density rows')
         m=single[i]
         require(m['mode']=='vanilla' and int(m['count'])==count and m['n']=='288','Wrong pinned density row')
         times=' | '.join(f'{float(r["mean_ms"]):.3f}' for r in (m,a,b,c))
-        base,old,new=(int(r['total_ns']) for r in (a,b,c))
-        pinned=int(m['total_ns'])
-        lines.append(f'| {count:,} | {times} | {pinned/new:.2f}× | {base/new:.2f}× | {old/new:.2f}× | '
+        base,old,new=(Fraction(int(r['total_ns']),int(r['n'])) for r in (a,b,c))
+        pinned=Fraction(int(m['total_ns']),int(m['n']))
+        lines.append(f'| {count:,} | {times} | {float(pinned/new):.2f}× | {float(base/new):.2f}× | {float(old/new):.2f}× | '
                      f'{float(c["p99_ms"]):.3f} | {float(c["main_us"])/1000:.3f} |')
+    if version>=17:
+        lines.extend(['','### 各进程单独记录','',
+                      '第一轮密度测试出现回退后，增加了反向复测。A 指上版，B 指本版。每组顺序连续重复三次。','',
+                      '| 实体 | ABBA 上版 ms | ABBA 本版 ms | BAAB 上版 ms | BAAB 本版 ms | 合并耗时变化 |',
+                      '| ---: | ---: | ---: | ---: | ---: | ---: |'])
+        groups={}
+        for name in ('density','reverse'):
+            with (folder/name/'summary.csv').open(newline='') as f:
+                for r in csv.DictReader(f):
+                    groups[name,int(r['count']),r['mode']]=int(r['total_ns'])
+        for n in SIZES:
+            values=[groups[name,n,m] for name in ('density','reverse') for m in ('alpha16','alpha17')]
+            delta=100*((values[1]+values[3])/(values[0]+values[2])-1)
+            lines.append(f'| {n:,} | '+' | '.join(f'{ns/288e6:.3f}' for ns in values)+f' | {delta:+.1f}% |')
     return lines+['',CLOSE]
 
 
@@ -103,10 +140,10 @@ if __name__=='__main__':
     action.add_argument('--check',action='store_true')
     action.add_argument('--update',action='store_true')
     args=parser.parse_args()
-    require(args.folder.name=='1.1.0-alpha.16','Expected Alpha 16')
+    require(args.folder.name in ('1.1.0-alpha.16','1.1.0-alpha.17'),'Expected Alpha 16 or 17')
     section='\n'.join(goal(args.folder)+ladder(args.folder))
     if args.check or args.update:
-        notes=ROOT/'docs/Alpha16.md'
+        notes=ROOT/'docs'/('Alpha'+args.folder.name.rsplit('.',1)[1]+'.md')
         doc=notes.read_text()
         require(doc.count(OPEN)==doc.count(CLOSE)==1 and doc.index(OPEN)<doc.index(CLOSE),'Report markers')
         updated=doc.split(OPEN)[0]+section+doc.split(CLOSE)[1]

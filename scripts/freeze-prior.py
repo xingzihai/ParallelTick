@@ -60,7 +60,7 @@ def freeze(version, rev, verify_only):
 
 if __name__=='__main__':
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument('version', type=int, choices=range(10,17), help='Next Alpha version')
+    cli.add_argument('version', type=int, choices=range(10,18), help='Next Alpha version')
     cli.add_argument('--rev', default='HEAD', help='Previous release commit')
     cli.add_argument('--verify-only', action='store_true', help='Verify an existing snapshot without editing files')
     args = cli.parse_args()

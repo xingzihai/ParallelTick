@@ -23,8 +23,11 @@ def stage(base):
     shutil.copyfile(ROOT/'bench/PiglinTrial.java',bench/'PiglinTrial.java')
     replace(bench.parent/'forge/BenchControl.java','private static boolean previous;',
             'private static boolean previous; public static boolean original;')
-    replace(src/'main/java/dev/paralleltick/forge/mixin/LiveCartMixin.java','!LiveSort.cartIndex(level)',
-            'dev.paralleltick.forge.BenchControl.original || !LiveSort.cartIndex(level)')
+    replace(src/'main/java/dev/paralleltick/forge/mixin/LiveCartMixin.java','!dev.paralleltick.forge.BenchControl.cartIndex(level)',
+            'dev.paralleltick.forge.BenchControl.original || !dev.paralleltick.forge.BenchControl.cartIndex(level)')
+    replace(src/'main/java/dev/paralleltick/forge/mixin/LiveSensorMixin.java',
+            'LiveSort.senseFilter(level, observer, original)',
+            'dev.paralleltick.forge.BenchControl.original ? original : LiveSort.senseFilter(level, observer, original)')
     sensor = bench/'SensorBenchmark.java'
     start = sensor.read_text().split('        double y = 220;')[0]
     sensor.write_text(start+'''        PiglinTrial trial = new PiglinTrial(test,x,z);
@@ -39,7 +42,7 @@ def stage(base):
 
 def compute(folder,dest):
     data = normalize(folder/'piglins.log', ('piglins',))
-    version = 16 if ',alpha16,' in data else 15
+    version = 17 if ',alpha17,' in data else 16 if ',alpha16,' in data else 15
     if folder.parent.name.startswith('1.1.0-alpha.'):
         require(folder.parent.name==f'1.1.0-alpha.{version}', 'Wrong piglin archive')
     modes = ('original',f'alpha{version-1}',f'alpha{version}','serial')
@@ -50,7 +53,7 @@ def compute(folder,dest):
         require(row.startswith(prefix), 'Expected '+prefix)
         return row
 
-    require(take('PTMODE,')=='PTMODE,current,1', 'Hook missing')
+    require(take('PTMODE,')==f'PTMODE,current,{5 if version>=17 else 1}', 'Hook missing')
     seed,x,z = map(int,take('PTWORLD,').split(',')[1:])
     require(seed==x%16==z%16==0, 'World mismatch')
     measured = []
@@ -61,7 +64,7 @@ def compute(folder,dest):
         require(cost[1:5]==['piglins',str(w),mode,'200'], 'Wrong arm')
         threads,main,pool,process,heap,extra,elapsed,calls = map(int,cost[5:])
         require(min(main,process,heap,elapsed)>0 and min(pool,extra)>=0 and calls==800, 'Timing counters')
-        require(0<=threads<=2 and (mode in ('alpha15','alpha16') or threads==pool==extra==0), 'Unexpected workers')
+        require(0<=threads<=2 and (mode in ('alpha15','alpha16','alpha17') or threads==pool==extra==0), 'Unexpected workers')
         jvm = take('PTJVM,').split(',')
         require(jvm[1:4]==['piglins','0','200'] and min(map(int,jvm[4:]))>=0,'JVM')
         after = stats(take('PTAFTER,'))
@@ -73,13 +76,21 @@ def compute(folder,dest):
             return int(after[key])-int(before[key])
         if version >= 16 and mode!='alpha15':
             require(delta('cartQueries')==(0 if mode=='original' else 80*200), 'Cart index arm')
-        active = mode in ('alpha15','alpha16','serial')
+        if version>=17:
+            if mode=='alpha16':
+                require('senseQueries' not in after, 'Previous arm contamination')
+            elif mode=='original':
+                require(delta('senseQueries')==0,'Original arm contamination')
+            else:
+                require(delta('senseQueries')==calls and delta('senseReads')+delta('senseHits')==159*calls
+                        and delta('senseOther')==0, 'Piglin query coverage')
+        active = mode in ('alpha15','alpha16','alpha17','serial')
         require(delta('applied')==calls*active and delta('bypass')==calls*(mode=='alpha14'), 'Observer count')
         require(delta('applied')==sum(map(delta,('reused','direct','parallelUsed'))),'Adoption count')
         if mode!='alpha14':
             require(delta('netherOrders')==delta('applied'), 'Piglin count')
         require(0<=delta('parallelUsed')<=delta('submitted') and
-                (mode in ('alpha15','alpha16') or delta('submitted')==0), 'Dispatch count')
+                (mode in ('alpha15','alpha16','alpha17') or delta('submitted')==0), 'Dispatch count')
         ticks = json.loads(take('PTNS,')[5:])
         require(len(ticks)==200 and min(ticks)>0,'Missing ticks')
         measured.append(dict(mode=mode,window=w,main=main,pool=pool,process=process,calls=calls,

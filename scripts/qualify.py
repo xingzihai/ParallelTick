@@ -24,7 +24,8 @@ def read(path):
 def extract(raw, clients, number):
     """Do not copy machine paths, Java options, launcher output or chat into the archive."""
     results = {}
-    for key in (('build', 'qa', 'off','detailed') if number >= 6 else ('build','qa','off')):
+    modes=('build','qa','off') + (('detailed',) if number>=6 else ()) + (('no-sense',) if number>=17 else ())
+    for key in modes:
         lines = []
         for row in read(raw / (key + '.log')):
             line = row.split('[STDOUT]: ', 1)[-1]
@@ -142,12 +143,12 @@ def check_natural(lines, enabled):
         require(int(row[counter]) > 0 if enabled else not any(counts), scene + ' unexpected execution path')
 
 
-def check_server(lines, enabled, version, detailed=False):
+def check_server(lines, enabled, version, detailed=False, sense_off=False):
     live = str(enabled).lower()
     one(lines, 'BUILD SUCCESSFUL')
     if int(version.rsplit('.', 1)[1]) >= 6:
         n = int(version.rsplit('.', 1)[1])
-        one(lines, f'All {8 + min(n, 9) + int(n >= 15) + int(n >= 16)} required tests passed')
+        one(lines, f'All {8 + min(n, 9) + int(n >= 15) + int(n >= 16) + int(n >= 17)} required tests passed')
         if n >= 7:
             workload = fields(one(lines, f'PT_WORKLOAD live={live} checks=320'))
             require(workload['workload']=='done' and workload['ticks']=='24/24'
@@ -181,6 +182,13 @@ def check_server(lines, enabled, version, detailed=False):
         if n >= 13:
             exact(lines,'PT_TERRAIN sameMask=true rollback=true sections=2 shortcut=true command='+live)
             one(lines, 'PT_TERRAIN_COST pairs=32')
+        if n >= 17:
+            sensing = enabled and not sense_off
+            sense = fields(one(lines,'PT_SENSE live='+str(sensing).lower()))
+            require(sense['checks']=='15' and sense['replaced']=='1' and sense['mismatches']=='0'
+                    and ((int(sense['hits'])>800 and int(sense['reads'])>=140 and sense['fresh']=='70'
+                          and sense['other']=='2') if sensing else
+                         all(sense[k]=='0' for k in ('hits','reads','fresh','other'))),'Stale sense result')
         if n >= 16:
             carts = fields(one(lines,'PT_CART live='+live))
             require(carts['checks']=='32' and int(carts['indexed'])==32*int(enabled)
@@ -221,6 +229,10 @@ def check_server(lines, enabled, version, detailed=False):
           'PT_BATCH workers=2 batches=6 accepted=2 stale=4 queries=768 mismatches=0')
     status(one(lines, 'PT_LIVE calls=73'), enabled, version, detailed=detailed)
     wave = status(one(lines, 'PT_WAVE checks=640 replacements=8'), enabled, version, detailed=detailed)
+    if int(version.rsplit('.',1)[1])>=17:
+        require((int(wave['senseHits'])>0) if enabled and not sense_off else
+                all(wave[k]=='0' for k in ('senseQueries','senseHits','senseReads','senseOther')),
+                'Unexpected sensor reuse in wave')
     if detailed:
         require(min(int(wave[k]) for k in ['waveSamples','costSamples'])>0, 'Detailed diagnostics')
     require((int(wave['batches']) > 0) == enabled, 'Unexpected cohort dispatch')
@@ -254,6 +266,10 @@ def check_srg(lines, active, version, sha, entries):
     lab = status(one(lines, 'PT_LABSTATUS'), active, version, 'unverified-mods')
     if int(version.rsplit('.',1)[1]) >= 16:
         require((int(lab['cartQueries'])>0) if active else lab['cartQueries']=='0','Cart index gate')
+    if int(version.rsplit('.',1)[1])>=17:
+        require((int(lab['senseHits'])>=190 and int(lab['senseReads'])>=6402)
+                if active else all(lab[k]=='0' for k in ('senseQueries','senseHits','senseReads','senseOther')),
+                'Production sensor guard')
     if active:
         overlay = f'ORIGINAL {sha} unchanged entries {entries} test entries'
         require(int(one(lines, overlay).split()[-1]) > 0 and int(lab['applied']) > 0
@@ -269,14 +285,14 @@ def check_srg(lines, active, version, sha, entries):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('folder', type=Path, help='Archive directory named 1.1.0-alpha.4 through 1.1.0-alpha.16')
+    parser.add_argument('folder', type=Path, help='Archive directory named 1.1.0-alpha.4 through 1.1.0-alpha.17')
     parser.add_argument('--jar', type=Path, required=True)
     parser.add_argument('--collect', type=Path, help='Raw build.log, qa.log, off.log and srg/ directory')
     parser.add_argument('--clients', type=Path, help='Parent of aN-on and aN-off directories')
     args = parser.parse_args()
     version = args.folder.name
-    if not re.fullmatch(r'1\.1\.0-alpha\.(?:[4-9]|1[0-6])', version):
-        parser.error('Expected an Alpha 4 through 16 archive directory')
+    if not re.fullmatch(r'1\.1\.0-alpha\.(?:[4-9]|1[0-7])', version):
+        parser.error('Expected an Alpha 4 through 17 archive directory')
     if bool(args.collect) != bool(args.clients):
         parser.error('Use --collect and --clients together')
     number = int(version.rsplit('.', 1)[1])
@@ -289,7 +305,8 @@ def main():
         if args.collect:
             records = extract(args.collect, args.clients, number)
         else:
-            records = {key: read(checks / (key + '.txt')) for key in (FILES+('detailed',) if number >= 6 else FILES)}
+            keys = FILES + (('detailed',) if number>=6 else ()) + (('no-sense',) if number>=17 else ())
+            records = {key: read(checks / (key + '.txt')) for key in keys}
         check_build(records['build'], number)
         with ZipFile(args.jar) as jar:
             entries = len(jar.namelist())
@@ -300,6 +317,10 @@ def main():
                 require('dev/paralleltick/core/collision/OverlapIndex.class' in jar.namelist(), 'Missing collision/OverlapIndex')
             if number >= 13:
                 require('dev/paralleltick/core/navigation/TerrainRevision.class' in jar.namelist(), 'Missing navigation/TerrainRevision')
+            if number >= 17:
+                check_server(records['no-sense'],True,version,sense_off=True)
+                require('dev/paralleltick/forge/mixin/LiveVitalsMixin.class' in jar.namelist(),
+                        'Missing synchronized data invalidation')
             if number >= 16:
                 require('dev/paralleltick/forge/mixin/LiveCartMixin.class' in jar.namelist(), 'Missing cart hook')
             if number >= 14:

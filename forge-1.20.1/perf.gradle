@@ -27,8 +27,13 @@ def verifyJar = tasks.register('verifyReleaseJar') {
                 throw new GradleException('Missing startup gate')
             def mappings = parse(mixins.refmap).mappings
             def expected = ['LevelTickMixin','MobMixin','LivingMixin','PathMixin','SensorMixin',
-                            'LiveSensorMixin','LiveCartMixin']
+                            'LiveSensorMixin','LiveCartMixin','LiveVitalsMixin']
             if (mixins.mixins != expected) throw new GradleException('Unexpected injection list')
+            def sensor = mappings[mixins.package.replace('.', '/') + '/LiveSensorMixin']
+            def vitals = mappings[mixins.package.replace('.', '/') + '/LiveVitalsMixin']
+            if (!sensor?.values()?.any { it.contains('ServerLevel;m_6443_(') } ||
+                    !vitals?.values()?.any { it.contains('LivingEntity;m_7350_(') })
+                throw new GradleException('Missing sense query or invalidation mapping')
             def cart = mappings[mixins.package.replace('.', '/') + '/LiveCartMixin']
             if (!cart?.get('pushEntities()V')?.endsWith('ArmorStand;m_6138_()V') ||
                     !cart?.values()?.any { it.contains('Level;m_6249_(') })

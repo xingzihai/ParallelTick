@@ -1,0 +1,15 @@
+method,inclusive_samples,total
+GameTestServer.tickServer,12965,12965
+ServerLevel.tick,8572,12965
+LivingEntity.tick,6218,12965
+ArmorStand.tick,3062,12965
+ArmorStand.pushEntities,124,12965
+LivingEntity.pushEntities,486,12965
+EntitySection.getEntities,3338,12965
+ClassInstanceMultiMap.iterator,18,12965
+NearestLivingEntitySensor.doTick,4119,12965
+SynchedEntityData.get,3455,12965
+Brain.tick,2097,12965
+LiveSort.apply,1206,12965
+TickSeries$Replay.step,3745,12965
+NearestLivingEntitySensor.doTick+LivingEntity.isAlive+SynchedEntityData.get,1618,12965

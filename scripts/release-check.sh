@@ -24,6 +24,7 @@ cp forge-1.20.1/build/libs/paralleltick-forge-*.jar "$out/"
 version=$(sed -n 's/^modVersion=//p' gradle.properties)
 archive="$out/results/$version"
 mkdir -p "$archive"
+if [[ $(uname -s) == Linux ]]; then python3 -B scripts/core-mask.py --record "$archive/topology.json"; fi
 cp -r forge-1.20.1/build/reports/benchmark "$archive/core"
 python3 -B scripts/scale.py "$out/control" --variants vanilla --server "$server" "${@:3}"
 python3 -B scripts/vanilla_report.py "$out/control" --create "$archive/vanilla"
@@ -31,10 +32,18 @@ python3 -B scripts/paired.py "$out/paired" "${@:3}"
 python3 -B scripts/paired.py "$out/paired" --create "$archive/paired"
 bash scripts/rotate.sh "$out/rotations" "$archive" "${@:3}"
 python3 -B scripts/balanced.py --data "$archive" | tee "$archive/Comparison.md"
+python3 -B scripts/sense_report.py "$archive"
+python3 -B scripts/sense_report.py "$archive" --check
+python3 -B scripts/sense_audit.py "$out/audit" "${@:3}"
+python3 -B scripts/sense_audit.py "$out/audit" --create "$archive/sense-audit.log"
+python3 -B scripts/sense_audit.py "$archive/sense-audit.log" --check
 python3 -B scripts/density.py "$out/density" --server "$server" "${@:3}"
 python3 -B scripts/density.py "$out/density" --forge "${@:3}"
 python3 -B scripts/density.py "$out/density" --create "$archive/density"
 python3 -B scripts/density.py "$archive/density" --check
+python3 -B scripts/density.py "$out/reverse" --forge --reverse "${@:3}"
+python3 -B scripts/density.py "$out/reverse" --create "$archive/reverse" --reverse
+python3 -B scripts/density.py "$archive/reverse" --check --reverse
 if [[ $(uname -s) == Linux ]]; then
     python3 -B scripts/single-control.py "$out/single" --server "$server"
     python3 -B scripts/single-control.py "$out/single" --create "$archive/single"
@@ -70,9 +79,10 @@ if [[ $(uname -s) == Linux ]] && command -v taskset >/dev/null; then
         python3 -B scripts/core-sweep.py "$archive/$trial" --check
     done
 fi
-for mode in qa off detailed;do
+for mode in qa off detailed no-sense;do
     extra=()
     if [[ $mode == off ]];then extra+=(-PdisableLive); fi
+    if [[ $mode == no-sense ]];then extra+=(-PdisableSense); fi
     if [[ $mode == detailed ]];then extra+=(-PcostSampling); fi
     ./gradlew "${flags[@]}" -PgameTests "${extra[@]}" :forge-1.20.1:runGameTestServer > "$out/$mode.log" 2>&1
     grep -q '^PT_WAVE checks=640 replacements=8 .*faults=0' "$out/$mode.log"
@@ -98,5 +108,8 @@ for mode in qa off detailed;do
     indexed=0
     if [[ $dispatch == true ]]; then indexed=32; fi
     grep -qx "PT_CART live=$dispatch checks=32 indexed=$indexed pushed=116 mismatches=0" "$out/$mode.log"
-    grep -q "All 19 required tests passed" "$out/$mode.log"
+    sensing=$dispatch
+    if [[ $mode == no-sense ]];then sensing=false; fi
+    grep -q "^PT_SENSE live=$sensing checks=15 .*replaced=1 mismatches=0" "$out/$mode.log"
+    grep -q "All 20 required tests passed" "$out/$mode.log"
 done

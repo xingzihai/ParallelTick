@@ -88,14 +88,14 @@ def render(root, prefix, target):
 
 if __name__ == '__main__':
     ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--version',type=int,choices=(14,15,16),default=14)
+    ap.add_argument('--version',type=int,choices=(14,15,16,17),default=14)
     action=ap.add_mutually_exclusive_group()
     action.add_argument('--check',action='store_true')
     action.add_argument('--data',type=Path,help='Print a standalone report from a versioned results directory')
     args=ap.parse_args()
     if args.data:
         version = int(args.data.name.rsplit('.',1)[-1])
-        require(version in (14,15,16), 'Unsupported results directory')
+        require(version in (14,15,16,17), 'Unsupported results directory')
         print(render(args.data,'',version))
         raise SystemExit(0)
     notes=ROOT/'docs'/('Phase2.md' if args.version==14 else f'Alpha{args.version}.md')

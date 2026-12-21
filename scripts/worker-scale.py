@@ -25,7 +25,7 @@ def stage(base):
     replace(forge/'benchmark.gradle','-XX:ActiveProcessorCount=4',f'-XX:ActiveProcessorCount={cpus}')
     replace(bench/'forge/BenchControl.java','mode.equals("serial") ? 0 : 2', 'Integer.parseInt(mode)')
     series=bench/'benchmark/TickSeries.java'
-    replace(series,'PTSCALE,workers"', 'PTSCALE,workers16,"+Runtime.getRuntime().availableProcessors()')
+    replace(series,'PTSCALE,workers"', 'PTSCALE,workers17,"+Runtime.getRuntime().availableProcessors()')
     replace(series,'{"villagers", "fixed", "churn", "crowd", "turn256", "turn384", "turn512"}',
             '{"turn256","turn384","turn512"}')
     replace(series,'{"serial","parallel","serial","parallel","parallel","serial","parallel","serial","serial","parallel"}',
@@ -41,9 +41,13 @@ def compute(folder,dest):
         line=next(rows)
         require(line.startswith(prefix),'Missing '+prefix)
         return line
-    require(take('PTMODE,')=='PTMODE,current,1' and take('PTWORLD,')=='PTWORLD,0,0,0','Wrong runtime')
+    loader=take('PTMODE,')
+    require(take('PTWORLD,')=='PTWORLD,0,0,0','Wrong runtime')
     marker=take('PTSCALE,').split(',')
-    require(marker[:2]==['PTSCALE','workers16'] and len(marker)==3 and int(marker[2])>0,'Processor count')
+    require(marker[:2] in (['PTSCALE','workers16'],['PTSCALE','workers17']) and len(marker)==3 and int(marker[2])>0,'Processor count')
+    require(loader==('PTMODE,current,5' if marker[1]=='workers17' else 'PTMODE,current,1'),'Worker hook inventory')
+    if folder.parent.name.startswith('1.1.0-alpha.'):
+        require(marker[1]=='workers'+folder.parent.name.rsplit('.',1)[1], 'Wrong worker version')
     samples=[]
     for scene in SCENES:
         width=int(scene[4:])
@@ -63,6 +67,10 @@ def compute(folder,dest):
                         and state['policy']==('adaptive' if limit else 'serial'), 'Worker budget')
             def diff(k):
                 return int(after[k])-int(before[k])
+            if marker[1]=='workers17':
+                require(diff('senseQueries')==N*32 and diff('senseReads')==N*(width+1) and
+                        diff('senseHits')+diff('senseReads')==N*width*32 and diff('senseOther')==0,
+                        'Worker query coverage')
             used,sent,contributors=diff('parallelUsed'),diff('submitted'),int(after['maxContributors'])
             require(0<=used<=sent and 0<=contributors<=threads and
                     diff('cartQueries')==N*(width-31) and diff('applied')==N*32 and

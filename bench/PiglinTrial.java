@@ -20,7 +20,7 @@ import java.util.List;
 
 /** Staged only in the benchmark JVM. No manual sensor calls, AI remains enabled. */
 public final class PiglinTrial {
-    private static final String[] NAMES = {"original","alpha15","alpha16","serial"};
+    private static final String[] NAMES = {"original","alpha16","alpha17","serial"};
     private static final String SCHEDULE = "ABCD" + "ABDC" + "BCAD" + "CDBA" + "DACB";
     private static final int WARM = 60, N = 200;
     private static PiglinTrial active;

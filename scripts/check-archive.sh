@@ -7,7 +7,7 @@ if (( $# == 1 ));then extra=("$(realpath "$1")");fi
 cd "$(dirname "$0")/.."
 # Check the actual files used to compile the controls as well as their timing logs.
 current=$(sed -n 's/^modVersion=//p' gradle.properties)
-[[ "$current" =~ ^1\.1\.0-alpha\.([5-9]|1[0-6])$ ]] || { echo 'Unsupported modVersion' >&2; exit 1; }
+[[ "$current" =~ ^1\.1\.0-alpha\.([5-9]|1[0-7])$ ]] || { echo 'Unsupported modVersion' >&2; exit 1; }
 release=${current##*.}
 for control in bench/frozen bench/prior; do
     (cd "$control" && sha256sum -c SHA256SUMS)
@@ -97,6 +97,30 @@ if (( release >= 16 )); then
         python3 -B scripts/paired.py "$data/r$r" --rotation "$r" --check
     done
     python3 -B scripts/balanced.py --version 16 --check
+    for trial in sweep sweep2 sweep3; do
+        python3 -B scripts/core-sweep.py "$data/$trial" --check
+    done
+    python3 -B scripts/piglin.py "$data/piglins" --check
+    python3 -B scripts/density.py "$data/density" --check
+    python3 -B scripts/worker-scale.py "$data/workers" --check
+    python3 -B scripts/single-control.py "$data/single" --check
+    python3 -B scripts/single-control.py "$data/density-single" --density --check
+    python3 -B scripts/target.py "$data" --check
+    python3 -B scripts/target_chart.py "$data" --check
+    python3 -B scripts/check-target-controls.py "$data"
+fi
+if (( release >= 17 )); then
+    data=docs/measurements/1.1.0-alpha.17
+    bash scripts/budget-matrix.sh | cmp - "$data/budget.csv"
+    for r in 1 2; do
+        python3 -B scripts/paired.py "$data/r$r" --rotation "$r" --check
+    done
+    python3 -B scripts/balanced.py --version 17 --check
+    python3 -B scripts/sense_report.py "$data" --check
+    python3 -B scripts/core-mask.py --selftest
+    python3 -B scripts/core-mask.py --check "$data"
+    python3 -B scripts/sense_audit.py "$data/sense-audit.log" --check
+    python3 -B scripts/density.py "$data/reverse" --check --reverse
     for trial in sweep sweep2 sweep3; do
         python3 -B scripts/core-sweep.py "$data/$trial" --check
     done

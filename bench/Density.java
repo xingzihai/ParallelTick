@@ -26,7 +26,7 @@ public final class Density {
         this.vanilla = vanilla;
         // Six measured windows per arm, alternating AB and BA across pairs.
         order = vanilla ? "VVVVVVV" : "AB" + "ABBAABBAABBA";
-        System.out.println("PTSCALE,density16,"+order);
+        System.out.println("PTSCALE,density"+(vanilla ? 16 : 17)+","+order);
     }
 
     public boolean advance() {
@@ -37,8 +37,8 @@ public final class Density {
         String name = "stands"+count;
         String mode = switch (order.charAt(block)) {
             case 'V' -> "vanilla";
-            case 'A' -> "alpha15";
-            case 'B' -> "alpha16";
+            case 'A' -> "alpha16";
+            case 'B' -> "alpha17";
             default -> throw new AssertionError();
         };
         if (age==0) {

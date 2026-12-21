@@ -49,11 +49,11 @@ def run(folder):
     model = next((s.split(':',1)[1].strip() for s in Path('/proc/cpuinfo').read_text().splitlines()
                   if s.startswith('model name')), 'unknown')
     jdk = java_version()
-    meta = dict(version=16,model=model, java=jdk, allowed=allowed, masks=[mask(allowed[:n]) for n in sizes(allowed)])
+    meta = dict(version=17,model=model, java=jdk, allowed=allowed, masks=[mask(allowed[:n]) for n in sizes(allowed)])
     folder.mkdir(parents=True)
     (folder/'host.json').write_text(json.dumps(meta,indent=2)+'\n')
     with TemporaryDirectory() as tmp, (folder/'samples.csv').open('w') as out:
-        old = ROOT/'bench/prior/a15'
+        old = ROOT/'bench/prior/a16'
         subprocess.run(['sha256sum','-c','SHA256SUMS'],cwd=old,check=True)
         source = (old/'Prediction.java').read_text().replace('package dev.paralleltick.core.live;', 'package old;')
         previous = Path(tmp)/'Prediction.java'
@@ -71,7 +71,7 @@ def compute(folder):
     meta = json.loads((folder/'host.json').read_text())
     require(meta['java'].startswith(('openjdk version "', 'java version "')), 'Version banner')
     version = meta.get('version',15)
-    require(version in (15,16), 'Unknown sorting control')
+    require(version in (15,16,17), 'Unknown sorting control')
     if folder.parent.name.startswith('1.1.0-alpha.'):
         require(folder.parent.name==f'1.1.0-alpha.{version}', 'Wrong sweep archive')
     labels = modes(version)

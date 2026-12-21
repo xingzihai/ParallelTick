@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the Alpha 5 through 16 reports from the independently verified benchmark tables."""
+"""Render the Alpha 5 through 17 reports from the independently verified benchmark tables."""
 import argparse
 import csv
 import json
@@ -145,7 +145,7 @@ if __name__ == '__main__':
     args = ap.parse_args()
     match = re.fullmatch(r'1\.1\.0-alpha\.'+RELEASE, args.folder.name)
     if not match:
-        ap.error('Expected a 1.1.0-alpha.5 through 1.1.0-alpha.16 measurement directory')
+        ap.error('Expected a 1.1.0-alpha.5 through 1.1.0-alpha.17 measurement directory')
     output = ROOT/'docs'/f'ParallelTick-{args.folder.name}-Performance.html'
     content = render(args.folder, int(match[1]))
     if args.check:

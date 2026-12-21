@@ -147,7 +147,7 @@ def natural_and_sweep(d,version):
     return lines+['']
 
 
-def profile_table(d):
+def profile_table(d,version):
     probe = 'NearestLivingEntitySensor.doTick+LivingEntity.isAlive+SynchedEntityData.get'
     keys = ('ArmorStand.pushEntities','ClassInstanceMultiMap.iterator','EntitySection.getEntities',
             'SynchedEntityData.get','NearestLivingEntitySensor.doTick',probe,'Brain.tick','LiveSort.apply')
@@ -160,13 +160,13 @@ def profile_table(d):
                 and counts[probe]<=min(counts[key] for key in (keys[3],keys[4])),
                 'Invalid JFR histogram')
         return {key:f'{counts[key]:,} ({counts[key]/total:.1%})' for key in keys},total
-    a,old = histogram(15)
-    b,new = histogram(16)
+    a,old = histogram(version-1)
+    b,new = histogram(version)
     lines = ['## 主线程采样', '',
              '单独启动两次 Forge 进程，分别用上版和本版执行自主村民、479 小幅移动和 512 大幅重排。'
              'JFR 每 2 毫秒尝试采样。只统计主线程中带有 GameTestServer.tickServer 的执行栈。'
              '同一个栈可以计入多行。两次采样包含预热和其他准备工作，不计入性能主表。','',
-             f'| 栈中出现的方法 | α15 共 {old:,} 个样本 | α16 共 {new:,} 个样本 |',
+             f'| 栈中出现的方法 | α{version-1} 共 {old:,} 个样本 | α{version} 共 {new:,} 个样本 |',
              '| --- | ---: | ---: |']
     for key in keys:
         label='感知、存活判定、同步数据读取三者同时出现' if key==probe else key
@@ -201,8 +201,11 @@ def render(version):
     pairs = read(d / 'paired/pairs.csv')
     old, new = f'α{version-1}', f'α{version}'
     lines = [BEGIN, '']
+    if version >= 17:
+        from sense_report import section
+        lines.extend(section(d))
     if version >= 16:
-        lines.extend(profile_table(d))
+        lines.extend(profile_table(d,version))
         lines.extend(worker_table(d))
     if version >= 15:
         lines.extend(natural_and_sweep(d,version))
@@ -266,7 +269,7 @@ def render(version):
 
 if __name__=='__main__':
     ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('version',type=int,choices=range(7,17))
+    ap.add_argument('version',type=int,choices=range(7,18))
     ap.add_argument('--check',action='store_true')
     args=ap.parse_args()
     path=ROOT / 'docs' / f'Alpha{args.version}.md'

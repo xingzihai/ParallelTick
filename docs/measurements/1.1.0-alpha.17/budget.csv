@@ -1,0 +1,11 @@
+case,workers,idle,serial_lanes,a13_model_lanes,a14_lanes,a14_direct_boxes,a14_local_order
+dense,2,2,0,2,2,0,0
+small_cohort,8,8,0,8,2,0,0
+tiny_occupancy,2,2,0,1,0,1,0
+survey_192,2,2,0,2,0,1,0
+survey_193,2,2,0,2,2,0,0
+boxes_before_valuable_order,2,2,0,4,3,0,0
+order_before_routes,2,2,0,4,3,0,0
+three_busy,4,1,0,4,1,0,0
+all_busy,4,0,0,4,0,0,1
+single_worker,1,1,0,2,2,0,0

@@ -59,6 +59,8 @@ public final class LiveSort {
     private final long[] contributors = new long[16];
     private PredictionPool.Frame frame;
     private PredictionPool.Layout learned;
+    private static final boolean SENSE_OFF = Boolean.getBoolean("paralleltick.disableSense");
+    private final LiveSense sense = new LiveSense();
     private long sharedFrames, netherOrders, cartQueries;
     private long applied, submitted, fallback, rejected, dropped, bypass, failures;
     private long reused, direct, parallel, parallelRepairs, batches, late, invalid, cooldowns;
@@ -189,6 +191,13 @@ public final class LiveSort {
         return shared == null ? 0 : shared.backgroundLanes();
     }
 
+    public static java.util.function.Predicate<? super LivingEntity> senseFilter(
+            ServerLevel level, LivingEntity observer, java.util.function.Predicate<? super LivingEntity> original) {
+        LiveSort s = LOCAL.get();
+        if (SENSE_OFF || s == null || !s.enabled() || s.inside || s.server != level.getServer()) return original;
+        return s.sense.filter(level, observer, original);
+    }
+
     /** Only the active, owner-thread session can narrow the ArmorStand call site. */
     public static boolean cartIndex(net.minecraft.world.level.Level level) {
         if (!(level instanceof ServerLevel world)) return false;
@@ -213,7 +222,7 @@ public final class LiveSort {
                 + " fullChanges=" + s.fullChanges + " localOnly=" + s.localOnly + " smallGroups=" + s.smallGroups
                 + " batches=" + s.batches + " late=" + s.late + " invalid=" + s.invalid
                 + " sharedFrames=" + s.sharedFrames + " netherOrders=" + s.netherOrders
-                + " partitionRanks=" + s.work.partitions() + " cartQueries=" + s.cartQueries
+                + " partitionRanks=" + s.work.partitions() + " cartQueries=" + s.cartQueries + s.sense.stats()
                 + " cooldowns=" + s.cooldowns + " maxContributors=" + s.maxContributors
                 + " completed=" + (s.pool == null ? 0 : s.pool.completed())
                 + " " + s.feedback() + " " + s.costs.stats()

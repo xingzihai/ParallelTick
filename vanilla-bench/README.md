@@ -144,3 +144,33 @@ python3 -B scripts/target_chart.py "$d" --check
 ### JFR 定位
 
 运行 `python3 -B scripts/tick-profile.py /path/to/new-trace --offline`。采样间隔 2 毫秒，筛选 Server thread 的 jdk.ExecutionSample 和 GameTestServer.tickServer 栈。使用 48 名村民、479 候选小幅移动与 512 候选大幅重排三个场景。采样包含预热与游戏测试自身执行的工作，多个嵌套方法可以同时计数，百分比不能相加。脚本单独运行，采样时间不计入速度对照。旧版本可从其检出目录用同样的分析驱动与 TickSamples.java 复测。JFR 文件可能含机器路径和 JVM 选项，只保留在本地。
+
+## Alpha 17 的存活判断与失效验证
+
+每轮从冻结的 Alpha 16 中还原上版排序、线程池、调度器和矿车查询计数。切换到上版时没有新版会话。两版都验证每个盔甲架实际完成矿车查询。新版默认和新版串行还要核对原始判断次数、复用次数、候选总数以及查询总数。每次主动重放有 32 名观察者。受控场景每刻重新判断的目标数必须恰好等于区段内的实体总数，含观察者。自主 AI 组按实际调用次数核算，不假设同样的重叠率。
+
+在测试目录运行的单独差分实验不计时。每次感知前用当前包围盒、原始谓词和原始比较器独立计算结果，再逐个对象用引用相等比对脑内记忆。固定随机种子为 17012001，三类观察者共 32 个，目标为 128 个盔甲架。每刻穿插状态改变、同 ID 替换、死亡与恢复、重叠、跨区段和距查询边界正负 0.0000001 方块的移动。额外运行关闭复用的 GameTest，确认已有排序和矿车索引仍然工作。
+
+```sh
+d=docs/measurements/1.1.0-alpha.17
+python3 -B scripts/sense_report.py "$d" --check
+python3 -B scripts/sense_audit.py "$d/sense-audit.log" --check
+python3 -B scripts/balanced.py --version 17 --check
+python3 -B scripts/target_chart.py "$d" --check
+./gradlew -PgameTests -PdisableSense :forge-1.20.1:runGameTestServer
+```
+
+### 密度的反向复测
+
+Alpha 17 起，盔甲架压力场景不调用生物感知。先按 ABBA、再用新进程按 BAAB 各重复三次，预跑顺序也从 AB 改为 BA。两次都做年龄与位置核验。两组官方原版各用自己的全部 288 个计时刻，Forge 组每版每档使用 576 个计时刻的原始值重算均值和 P99。交互图采用合并值，版本报告同时显示两个进程各自的结果。改变顺序可以检查窗口位置偏差，不能消除不同进程的所有编译和主机负载差异。
+
+### 单路十核机器的复测
+
+Linux 下可以用下面的命令选出同一插槽、不同核心各一个逻辑 CPU，排除同核的另一个硬件线程。需要本地的 1.20.1 官方服务端文件、JDK 17 以及足够的测试资源。输出目录使用新路径。若只找到更少核心，第一条命令会报错，后面的测试不会启动。
+
+```sh
+mask=$(python3 -B scripts/core-mask.py --cores 10) &&
+taskset -c "$mask" bash scripts/release-check.sh /path/to/server.jar results/ten-cores
+```
+
+也可以给第一条命令附加 `--socket 1` 指定插槽。进程绑核不保证独占核心。工具只能核对操作系统报告的拓扑，虚拟机中的核心编号不证明宿主机的物理布局。保留固定套件的 JVM 处理器数和双排序线程配置，另用线程档位实验观察扩大工作线程上限的影响。对照中的单路原版仍另行绑定到一个逻辑 CPU。额外的 `topology.json` 只记录允许的处理器编号、插槽、核心及虚拟化标记，不保存整份系统信息。

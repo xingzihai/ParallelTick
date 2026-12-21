@@ -32,6 +32,8 @@ public final class ProfileGate implements IMixinConfigPlugin {
     }
 
     @Override public boolean shouldApplyMixin(String target, String mixin) {
+        if (mixin.endsWith(".LiveVitalsMixin"))
+            return !DEEP && !OFF && !Boolean.getBoolean("paralleltick.disableSense") && verifiedLoader();
         if (mixin.endsWith(".LiveSensorMixin") || mixin.endsWith(".LiveCartMixin")) return !DEEP && !OFF && verifiedLoader();
         return DEEP;
     }

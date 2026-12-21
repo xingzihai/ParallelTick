@@ -9,7 +9,7 @@
 ```bash
 ./gradlew clean build
 ./gradlew -PgameTests :forge-1.20.1:runGameTestServer
-bash compat-srg/verify.sh forge-1.20.1/build/libs/paralleltick-forge-1.20.1-1.1.0-alpha.16.jar \
+bash compat-srg/verify.sh forge-1.20.1/build/libs/paralleltick-forge-1.20.1-1.1.0-alpha.17.jar \
     /path/to/local/mods results/srg01 \
     active off deep separate baseline previous pack create twilightforest modernfix ferritecore
 ```
@@ -41,3 +41,7 @@ bash compat-srg/verify.sh forge-1.20.1/build/libs/paralleltick-forge-1.20.1-1.1.
 ## 当前覆盖
 
 各个 alpha 版本分别重跑 active 和 pack。测量标记见各版本 docs/measurements 子目录中的 checks/active.txt 与 checks/pack.txt。其他组合为可运行的扩展用例，1.0 的历史记录见冻结源码。
+
+### Alpha 17 的同步数据验证
+
+在第 100 刻完成原有的轨迹记录后，连续追加三次查询，分别检查目标仍存活、生命值归零和恢复时的候选身份与排序。原有的 100 刻摘要不计入这些追加查询。重映射 JAR 在纯 Forge 下必须出现实际复用和足量的重新读取，未验证的整合包必须保持所有存活优化计数为零。测试代码只进入测试环境。

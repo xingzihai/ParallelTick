@@ -12,7 +12,7 @@ from verify import FIELDS, check_snapshot, normalize, require, stats, write
 # Every mode occurs twice in each position. No adjacent modes are identical.
 ORDERS = ('ABC', 'BCA', 'CAB', 'ACB', 'CBA', 'BAC')
 N, WARM = 128, 32
-RELEASE = r'([5-9]|1[0-6])'
+RELEASE = r'([5-9]|1[0-7])'
 CONTROL = """
     private static boolean previous;
 
@@ -24,6 +24,10 @@ CONTROL = """
         previous = mode.equals("@OLD@");
         if (previous) EarlierSort.start(server, 2, null);
         else LiveSort.start(server, mode.equals("serial") ? 0 : 2, null);
+    }
+
+    public static boolean cartIndex(net.minecraft.world.level.Level level) {
+        return previous ? EarlierSort.cartIndex(level) : LiveSort.cartIndex(level);
     }
 
     public static String stats() {
@@ -81,7 +85,7 @@ def previous(version):
 def adapt(base, rotation=0):
     prop = (base/'gradle.properties').read_text()
     version = re.findall(r'^modVersion=1\.1\.0-alpha\.'+RELEASE+'$',prop,re.M)
-    require(len(version)==1,'Expected Alpha 5 through 16')
+    require(len(version)==1,'Expected Alpha 5 through 17')
     v = int(version[0])
     src = base/'forge-1.20.1/src'
     main = src/'main/java/dev/paralleltick/forge'
@@ -100,6 +104,8 @@ def adapt(base, rotation=0):
             (old/name).write_text(source,encoding='utf-8')
     ctrl = bench/'forge/BenchControl.java'
     ctrl.write_text(ctrl.read_text().split('    public static void reset(')[0]+CONTROL.replace('@OLD@',arms(v)[0]))
+    replace(main/'mixin/LiveCartMixin.java','LiveSort.cartIndex(',
+            'dev.paralleltick.forge.BenchControl.cartIndex(')
     replace(main/'mixin/LiveSensorMixin.java','LiveSort.apply(','dev.paralleltick.forge.BenchControl.apply(')
     replace(bench/'benchmark/ForgeFixture.java','LiveSort.stats()','BenchControl.stats()')
     p = bench/'benchmark/TickSeries.java'
@@ -187,6 +193,12 @@ def checks(mode, scene, before, after, threads, pool, extra, where):
     return dict(threads=threads,contributors=contributors,costSampling=after.get('costSampling',''),**counters)
 
 
+def counters_sense(before,after,where):
+    counts={k:int(after[k])-int(before[k]) for k in ('senseQueries','senseReads','senseHits','senseOther')}
+    require(min(counts.values())>=0,where+' decreasing query counter')
+    return counts
+
+
 def parse(text, rotation=0):
     rows = iter(text.splitlines())
 
@@ -202,11 +214,13 @@ def parse(text, rotation=0):
         require(len(ns)==N and min(ns)>0,'Missing '+tag+' samples')
         return ns
 
-    require(take('PTMODE')=='PTMODE,current,1' and take('PTWORLD')=='PTWORLD,0,0,0','Wrong world')
+    loader=take('PTMODE')
+    require(take('PTWORLD')=='PTWORLD,0,0,0','Wrong world')
     suffix = f',r{rotation}' if rotation else ''
     marker = re.fullmatch('PTSCALE,paired'+RELEASE+suffix,take('PTSCALE'))
     require(marker is not None,'Unknown release')
     version = int(marker[1])
+    require(loader==f'PTMODE,current,{5 if version>=17 else 1}', 'Missing or unexpected hooks')
     previous(version)
     schedule = sequence(version, rotation)
     results = []
@@ -222,7 +236,7 @@ def parse(text, rotation=0):
             require(jvm[1:4]==[scene,'0',str(N)] and min(map(int,jvm[4:]))>=0,where+' JVM')
             after = stats(take('PTAFTER'))
             metrics = checks(mode,scene,before,after,threads,pool,extra,where)
-            if version == 16:
+            if version >= 16:
                 if mode == 'alpha15':
                     require('cartQueries' not in after,where+' previous arm contaminated')
                 else:
@@ -230,6 +244,18 @@ def parse(text, rotation=0):
                               else 448 if scene=='crowd' else 128)
                     require(int(after['cartQueries'])-int(before['cartQueries'])==N*stands,
                             where+' cart index inactive or missing ticks')
+            if version >= 17:
+                if mode=='alpha16':
+                    require('senseQueries' not in before and 'senseQueries' not in after,where+' old arm contamination')
+                else:
+                    count=counters_sense(before,after,where)
+                    metrics.update(count)
+                    calls=metrics['bypass'] if scene=='villagers' else N*32
+                    width=47 if scene=='villagers' else stands+31
+                    require(count['senseQueries']==calls and count['senseOther']==0 and
+                            count['senseReads']+count['senseHits']==calls*width,where+' query coverage')
+                    if scene!='villagers':
+                        require(count['senseReads']==(width+1)*N,where+' missed refresh or duplicate reads')
             ticks = timings('PTNS')
             if scene!='villagers':
                 metrics['steps'] = timings('PTSTEPS')

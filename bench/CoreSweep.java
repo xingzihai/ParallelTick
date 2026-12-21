@@ -19,7 +19,7 @@ import java.util.function.IntConsumer;
 public final class CoreSweep {
     static final int QUERIES = 384, N = 512, ROUNDS = 16;
     static final ThreadMXBean CLOCK = ManagementFactory.getThreadMXBean();
-    static final String[] MODES = {"a15serial","a16serial","a15pool","a16pool"};
+    static final String[] MODES = {"a16serial","a17serial","a16pool","a17pool"};
     final double[][] keys = new double[QUERIES][N];
     final int[][] expected = new int[QUERIES][N];
     final Prediction[] prior = new Prediction[QUERIES], result = new Prediction[QUERIES];

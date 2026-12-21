@@ -10,10 +10,22 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Predicate;
+import net.minecraft.world.phys.AABB;
 
-/** The query, predicates and both Brain writes execute in the untouched vanilla method. */
+/** Preserve each spatial query, section order and both vanilla Brain writes. */
 @Mixin(NearestLivingEntitySensor.class)
 abstract class LiveSensorMixin implements LiveSort.Installed {
+    @Redirect(method = "doTick(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/LivingEntity;)V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerLevel;getEntitiesOfClass(Ljava/lang/Class;Lnet/minecraft/world/phys/AABB;Ljava/util/function/Predicate;)Ljava/util/List;"),
+            require = 1, allow = 1)
+    private List<LivingEntity> paralleltick$nearby(ServerLevel level, Class<LivingEntity> type,
+            AABB bounds, Predicate<? super LivingEntity> original, ServerLevel caller, LivingEntity observer) {
+        if (type != LivingEntity.class || level != caller)
+            return level.getEntitiesOfClass(type, bounds, original);
+        return level.getEntitiesOfClass(type, bounds, LiveSort.senseFilter(level, observer, original));
+    }
+
     @Redirect(method = "doTick(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/LivingEntity;)V",
             at = @At(value = "INVOKE", target = "Ljava/util/List;sort(Ljava/util/Comparator;)V", remap = false),
             require = 1, allow = 1)

@@ -16,7 +16,7 @@ SCENES = ['stands'+str(n) for n in SIZES]
 SAMPLES = 48
 
 
-def fixture(base, vanilla):
+def fixture(base, vanilla, reverse=False):
     """Keep the same Density driver in both loaders. Substitute only mapped entity access."""
     bench = base/'forge-1.20.1/src/benchmark/java/dev/paralleltick/benchmark'
     shutil.copyfile(ROOT/'bench/Density.java', bench/'Density.java')
@@ -30,6 +30,8 @@ def fixture(base, vanilla):
         replace(path,'new TickSeries(new Fixture(level, x, z))','new Density(new Fixture(level, x, z),true)')
         replace(path,'pq helper, TickSeries series','pq helper, Density series')
     else:
+        if reverse:
+            replace(bench/'Density.java','"AB" + "ABBAABBAABBA"','"BA" + "BAABBAABBAAB"')
         adapt(base)
         path = bench/'ForgeFixture.java'
         replace(bench/'SensorBenchmark.java','new TickSeries(new ForgeFixture(level, x, z))',
@@ -75,20 +77,25 @@ def fixture(base, vanilla):
     path.write_text(source[:start]+template+source[end:])
 
 
-def parse(text,vanilla):
+def parse(text,vanilla,reverse=False):
     rows = iter(text.splitlines())
     def take(prefix):
         line=next(rows)
         require(line.startswith(prefix), 'Expected '+prefix+', got '+line[:60])
         return line
-    require(take('PTMODE,')==('PTMODE,vanilla,0' if vanilla else 'PTMODE,current,1'), 'Wrong loader')
+    loader=take('PTMODE,')
     require(take('PTWORLD,')=='PTWORLD,0,0,0','Unexpected world')
     sequence = 'V'*6 if vanilla else 'ABBAABBAABBA'
-    require(take('PTSCALE,')=='PTSCALE,density16,'+('V' if vanilla else 'AB')+sequence,'Wrong schedule')
+    if reverse:
+        sequence='BAABBAABBAAB'
+    marker=take('PTSCALE,')
+    version=17 if not vanilla and marker.startswith('PTSCALE,density17,') else 16
+    require(loader==('PTMODE,vanilla,0' if vanilla else f'PTMODE,current,{5 if version>=17 else 1}'), 'Wrong loader')
+    require(marker==f'PTSCALE,density{version},'+('V' if vanilla else 'BA' if reverse else 'AB')+sequence,'Wrong schedule')
     data=[]
     for name,count in zip(SCENES,SIZES):
         for w,arm in enumerate(sequence):
-            mode = {'V':'vanilla','A':'alpha15','B':'alpha16'}[arm]
+            mode = {'V':'vanilla','A':f'alpha{version-1}','B':f'alpha{version}'}[arm]
             if not vanilla:
                 before = stats(take('PTBEFORE,'))
             cost = take('PTCOST,').split(',')
@@ -102,7 +109,10 @@ def parse(text,vanilla):
                 for state in (before,after):
                     require(state['live']=='true' and state['reason']=='verified' and state['faults']=='0' and
                             state['submitted']=='0' and state['applied']=='0', 'Unexpected session')
-                if arm=='B':
+                if version>=17:
+                    require(('senseQueries' in after)==(arm=='B') and after.get('senseQueries','0')=='0',
+                            'Incorrect sense arm in stand-only test')
+                if arm=='B' or version>=17:
                     require(int(after['cartQueries'])-int(before['cartQueries'])==count*SAMPLES, 'Index count')
                 else:
                     require('cartQueries' not in after,'Wrong control')
@@ -127,14 +137,21 @@ def single(folder,dest):
     summarize(dest,data,{'vanilla':text},('vanilla',))
 
 
-def compute(folder,dest):
+def compute(folder,dest,reverse=False):
+    if reverse:
+        text=normalize(folder/'paired.log',SCENES)
+        require('PTSCALE,density17,BA' in text,'Unexpected reverse control')
+        return summarize(dest,parse(text,False,True),{'paired':text},('alpha16','alpha17'))
     data=[]
     logs={}
     for mode in ('vanilla','paired'):
         text = normalize(folder/(mode+'.log'),SCENES)
         data.extend(parse(text,mode=='vanilla'))
         logs[mode]=text
-    summarize(dest,data,logs,('vanilla','alpha15','alpha16'))
+    version=17 if 'PTSCALE,density17,' in logs['paired'] else 16
+    if folder.parent.name.startswith('1.1.0-alpha.'):
+        require(folder.parent.name==f'1.1.0-alpha.{version}', 'Wrong density control')
+    summarize(dest,data,logs,('vanilla',f'alpha{version-1}',f'alpha{version}'))
 
 
 def summarize(dest,data,logs,modes):
@@ -161,18 +178,20 @@ if __name__=='__main__':
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('out',type=Path)
     ap.add_argument('--offline',action='store_true')
+    ap.add_argument('--reverse',action='store_true',help='Forge only, invert the two arms at every window position')
     action=ap.add_mutually_exclusive_group(required=True)
     action.add_argument('--server',type=Path)
     action.add_argument('--forge',action='store_true')
     action.add_argument('--create',type=Path)
     action.add_argument('--check',action='store_true')
     args=ap.parse_args()
+    require(not (args.server and args.reverse),'Reverse crossover is Forge only')
     if args.check:
         with TemporaryDirectory() as t:
-            compute(args.out,Path(t))
+            compute(args.out,Path(t),args.reverse)
             for f in Path(t).iterdir():
                 require(f.read_bytes()==(args.out/f.name).read_bytes(),'Density data mismatch')
     elif args.create:
-        compute(args.out,args.create)
+        compute(args.out,args.create,args.reverse)
     else:
-        run(args,'paired' if args.forge else 'vanilla',lambda b:fixture(b,not args.forge))
+        run(args,'paired' if args.forge else 'vanilla',lambda b:fixture(b,not args.forge,args.reverse))

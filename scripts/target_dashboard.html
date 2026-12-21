@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ParallelTick α16 · 七倍目标实测</title>
+<title>ParallelTick α@CURRENT@ · 七倍目标实测</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f2f6f5;color:#12343a;font:16px/1.6 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
 header{background:#0c3038;color:white;border-bottom:5px solid #77d7bf}main,header>div{max-width:980px;width:92%;margin:auto}header>div{padding:34px 0 30px}
@@ -28,11 +28,11 @@ th:first-child,td:first-child{text-align:left}tr.chosen{background:#dcf3ee;font-
 @media(max-width:650px){section{padding:16px}.kpis{grid-template-columns:1fr 1fr}.kpis div:first-child{grid-column:1/-1}.bar{grid-template-columns:92px 1fr 72px;gap:6px;font-size:13px}
 button{flex:1;padding:9px 5px;font-size:14px;white-space:nowrap}select{width:100%}.head{display:block}h2{margin-bottom:8px}.kpis div{padding:11px}strong{font-size:20px}header>div{padding:23px 0}}
 </style>
-<header><div><small>PARALLELTICK　 /　1.1.0-ALPHA.16</small>
+<header><div><small>PARALLELTICK　 /　1.1.0-ALPHA.@CURRENT@</small>
 <h1>距离七倍吞吐还有多远？</h1>
 <p>Minecraft 1.20.1　·　Forge 47.4.10　·　JDK 17</p></div></header>
 <main>
-<nav aria-label="测量类型"><button id="main">固定七场景</button><button id="density">盔甲架密度</button><button id="workers">工作线程</button></nav>
+<nav aria-label="测量类型"><button id="main">固定七场景</button><!--SENSE_TAB--><button id="density">盔甲架密度</button><button id="workers">工作线程</button></nav>
 <section>
 <div class="head"><h2 id="headline"></h2><select id="case" aria-label="选择测试场景"></select></div>
 <div aria-live="polite"><div class="kpis" id="metrics"></div><div id="bars"></div><div id="message" class="note"></div></div>
@@ -57,22 +57,22 @@ function table(title,columns,rows,selected,detail){
   $('rows').innerHTML=rows.map((r,i)=>'<tr class="'+(i===selected?'chosen':'')+'">'+r.map(s=>'<td>'+s+'</td>').join('')+'</tr>').join('');
   $('details').textContent=detail;
 }
-function draw(){
+/*SENSE_JS*/function draw(){
  const i=$('case').selectedIndex;
- if(tab==='main'){
+ /*SENSE_DRAW*/if(tab==='main'){
    const [label,a,b,c,d,e]=data.main[i],target=a/7;
    plot([['相对单路原版',mult(a/e)],['七倍预算',ms(target)+' ms'],['本版均值',ms(e)+' ms']],
-     ['原版单路','原版常规','α15','α16 串行','α16 默认'],[a,b,c,d,e],target,4);
+     ['原版单路','原版常规','α@PREVIOUS@','α@CURRENT@ 串行','α@CURRENT@ 默认'],[a,b,c,d,e],target,4);
    $('message').textContent='橙线为单路原版耗时的七分之一。'+label+'的平均耗时为预算的 '+mult(e/target)+'。单路对照将整个官方服务端进程限于一个逻辑 CPU。';
-   table('整刻平均耗时 · 毫秒',['场景','单路原版','常规原版','α15','α16','较单路','较常规'],
+   table('整刻平均耗时 · 毫秒',['场景','单路原版','常规原版','α@PREVIOUS@','α@CURRENT@','较单路','较常规'],
      data.main.map(([s,a,b,c,d,e])=>[s,ms(a),ms(b),ms(c),ms(e),mult(a/e),mult(b/e)]),i,
      '七场景等权。两组原版各 10,752 个计时刻，三组 Forge 合计 48,384 刻。自主 AI 之外的六组包含主动感知重放和盔甲架查询。');
  }else if(tab==='density'){
    const [n,v,a,b,c,p]=data.density[i];
    plot([['相对单路原版',mult(v/c)],['相对常规原版',mult(a/c)],['本版 P99',ms(p)+' ms']],
-     ['原版单路','原版常规','α15','α16'],[v,a,b,c],0,3);
+     ['原版单路','原版常规','α@PREVIOUS@','α@CURRENT@'],[v,a,b,c],0,3);
    $('message').textContent='专项不计入七场景总分。没有矿车、玩家或后台排序任务。收益来自主线程使用类型索引，不能推算普通存档的加速比。';
-   table('同区块密度 · 毫秒',['盔甲架数','单路原版','常规原版','α15','α16','较单路','较常规','较 α15'],
+   table('同区块密度 · 毫秒',['盔甲架数','单路原版','常规原版','α@PREVIOUS@','α@CURRENT@','较单路','较常规','较 α@PREVIOUS@'],
      data.density.map(([n,v,a,b,c])=>[fmt(n),ms(v),ms(a),ms(b),ms(c),mult(v/c),mult(a/c),mult(b/c)]),i,
      '同一 16³ 区段，四个对照组各档分别计时 288 刻。极端密度下也逐个核对实体年龄和位置。');
  }else{
@@ -89,7 +89,7 @@ function draw(){
 function select(key){
  tab=key;
  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',String(b.id===key)));
- const [label,names]={main:['整刻耗时与目标预算 · 毫秒',data.main.map(r=>r[0])],density:['盔甲架专项 · 毫秒',data.density.map(r=>fmt(r[0])+' 个盔甲架')],workers:['工作线程上限 · 毫秒',limits.map(n=>n+' 个候选')]}[key];
+ const [label,names]={/*SENSE_LIST*/main:['整刻耗时与目标预算 · 毫秒',data.main.map(r=>r[0])],density:['盔甲架专项 · 毫秒',data.density.map(r=>fmt(r[0])+' 个盔甲架')],workers:['工作线程上限 · 毫秒',limits.map(n=>n+' 个候选')]}[key];
  $('headline').textContent=label;
  $('case').replaceChildren(...names.map(n=>new Option(n,n)));
  $('case').selectedIndex=key==='main'?0:names.length-1;draw();

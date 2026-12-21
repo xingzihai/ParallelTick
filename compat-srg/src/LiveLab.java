@@ -93,6 +93,19 @@ public final class LiveLab {
                 if(!found.equals(expected))throw new IllegalStateException("order at tick="+t);
                 for(var entity:found)trace[0]=31*trace[0]+actors.indexOf(entity);
                 if(t==100){
+                    // Check reuse and two invalidations in a single actual production tick.
+                    // The 100-tick trace signature above remains comparable across releases.
+                    var target=actors.get(3);
+                    float health=target.getHealth();
+                    for(int stage=0;stage<3;stage++){
+                        if(stage==1)target.setHealth(0);
+                        if(stage==2)target.setHealth(health);
+                        sensor.observe(level,villager);
+                        var actual=villager.getBrain().getMemory(MemoryModuleType.NEAREST_LIVING_ENTITIES).orElseThrow();
+                        var wanted=new ArrayList<>(expected);
+                        if(stage==1)wanted.remove(target);
+                        test.assertTrue(actual.equals(wanted),"same-tick health stage "+stage);
+                    }
                     if(!baseline){
                         test.assertTrue(commands.performPrefixedCommand(op,"paralleltick status")==1,"status command failed");
                         test.assertTrue(output.message.contains("live="+active),output.message);

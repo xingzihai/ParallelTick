@@ -25,6 +25,12 @@ public final class SensorBenchmark {
         }
     }
 
+    private static void checkHook(GameTestHelper test, Class<?> target, String suffix) {
+        long matches = java.util.Arrays.stream(target.getDeclaredMethods())
+                .filter(method -> method.getName().contains("paralleltick$"+suffix)).count();
+        test.assertTrue(matches == 1, "Missing or duplicated " + target.getName() + "." + suffix);
+    }
+
     @GameTest(template = "test_room", timeoutTicks = 45000)
     public static void compare(GameTestHelper test) {
         var level = test.getLevel();
@@ -47,6 +53,12 @@ public final class SensorBenchmark {
         long redirects = java.util.Arrays.stream(NearestLivingEntitySensor.class.getDeclaredMethods())
                 .filter(method -> method.getName().contains("paralleltick$rank")).count();
         test.assertTrue(redirects == wanted, "Unexpected active sort hooks: " + redirects + " in " + mode);
+        if ("current".equals(mode)) {
+            checkHook(test, NearestLivingEntitySensor.class, "nearby");
+            for (String name : List.of("changed", "positive", "accept"))
+                checkHook(test, net.minecraft.world.entity.LivingEntity.class, name);
+            wanted += 4;
+        }
         test.assertTrue(hooks == wanted, "Unexpected observer hooks: " + hooks + " in " + mode);
         var mod = net.minecraftforge.fml.ModList.get().getModContainerById("paralleltick");
         if ("forge".equals(mode)) test.assertTrue(mod.isEmpty(), "Forge control contains ParallelTick");

@@ -27,6 +27,25 @@ def change(text, pattern, replacement):
     return result
 
 
+def check_sense(folder):
+    from paired import parse as parse_paired
+    from sense_audit import verify as audit
+    text = (folder/'paired/paired.log').read_text()
+    reject('Missing or unexpected hooks',parse_paired,change(text,'PTMODE,current,5','PTMODE,current,1'))
+    reject('villagers/0/alpha16 old arm contamination',parse_paired,
+           change(text,'PTBEFORE,live=', 'PTBEFORE,senseQueries=0 live='))
+    # Change a hit to a read without changing the total number of candidates.
+    # The fixed replay must still refresh every entity exactly once per tick.
+    wrong = change(text,'senseHits=788480 senseReads=25600','senseHits=788479 senseReads=25601')
+    reject('fixed/1/alpha17 missed refresh or duplicate reads',parse_paired,wrong)
+    with TemporaryDirectory() as tmp:
+        file=Path(tmp)/'audit.log'
+        audit_text=(folder/'sense-audit.log').read_text()
+        file.write_text(change(audit_text,'PTREPLAY,sense,128,4096,','PTREPLAY,sense,128,4095,'))
+        reject('Missing audit scenarios',audit,file)
+    print('Rejected four invalid sensor controls')
+
+
 def check(folder):
     validate = runpy.run_path(str(HERE/'single-control.py'))['validate']
     workers = runpy.run_path(str(HERE/'worker-scale.py'))['compute']
@@ -46,6 +65,8 @@ def check(folder):
             (root/'workers.log').write_text(change(log,before,after))
             reject(reason,workers,root,root/'candidate')
     print('Rejected five invalid performance controls')
+    if folder.name=='1.1.0-alpha.17':
+        check_sense(folder)
 
 
 if __name__ == '__main__':
