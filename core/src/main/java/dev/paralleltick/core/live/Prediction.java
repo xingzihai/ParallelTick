@@ -34,6 +34,35 @@ public final class Prediction {
 
         public Prediction rank(double[] keys, int n) { return rank(keys, n, null); }
 
+        /**
+         * For a prior that required full ranking, first try to prove the insertion
+         * budget will fail. The normal path remains authoritative when inconclusive.
+         */
+        public Prediction rankAfterFull(double[] keys, int n, Prediction previous) {
+            if (n >= 128 && n <= keys.length && previous != null && previous.size() == n
+                    && exceedsBudget(keys, previous.slots)) {
+                return rank(keys, n, null);
+            }
+            return rank(keys, n, previous);
+        }
+
+        static boolean exceedsBudget(double[] keys, short[] prior) {
+            // Each inverted pair (i,j) witnesses at least j-i inversions: each
+            // interior element is inverted with one or both endpoints. Pairs
+            // have disjoint endpoints, so any inversion is counted at most twice.
+            int gap = prior.length >>> 1;
+            if (gap < 32) return false;
+            int bound = 0;
+            for (int k = 0; k < 32; k++) {
+                int i = k * gap >>> 5;
+                if (after(keys, prior[i], prior[i+gap])) {
+                    bound += gap;
+                    if (bound > 4 * prior.length) return true;
+                }
+            }
+            return false;
+        }
+
         public Prediction rank(double[] keys, int n, Prediction previous) {
             if (n < 2 || n > LIMIT || n > keys.length) throw new IllegalArgumentException("Candidate count");
             short[] result = new short[n];

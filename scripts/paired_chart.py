@@ -53,6 +53,9 @@ def collect(folder, version):
             raise ValueError(f'Invalid measurement for {scene}/{mode}')
         fields = METRICS if mode != current else METRICS + SAMPLES + (
             'workers_us', 'submitted', 'parallelUsed', 'late', 'invalid', 'contributors')
+        if version==6 and mode==current:
+            fields += ('policyWaves','policyFullUsed','policyBackoff','policySkip','policyProbe',
+                       'policyResume','policySamples','policyDispatchNs','policyRankNs')
         values[scene][mode] = numbers(row, fields)
 
     for row in table(paired/'windows.csv', 126):
@@ -76,6 +79,14 @@ def collect(folder, version):
 def render(folder, version):
     raw = json.dumps(collect(folder, version), separators=(',', ':'), allow_nan=False)
     src = (ROOT/'scripts/paired_dashboard.html').read_text(encoding='utf-8')
+    if version==6:
+        panel = (ROOT/'scripts/policy_panel.js').read_text(encoding='utf-8')
+        src = src[:src.index('function samples(')] + panel + src[src.index('function draw()'):]
+        src = src.replace('本版自适应模式的分段抽样','α6 调度效果与 CPU 成本')
+        src = src.replace('<th>阶段</th><th>采样单位</th><th>样本数</th><th>平均耗时（微秒）</th>',
+                          '<th>指标</th><th>单位</th><th>结果</th><th>范围</th>')
+        src = src.replace('样本记录实际经过时间，包含被操作系统暂停的时间。重算属于本地排序的一部分，采用的任务也计入后台计算。各项分母不同，工作线程可能跨越窗口边界，请勿直接相加。',
+                          'α6 默认关闭详细诊断。调度器在每组的首个成功批次及之后每 8 个批次抽样。抽样为经过时间。线程 CPU 独立测量，节省比例只用于比较投入，不是整刻加速率。')
     src = src.replace('/* INSERT_DATA */', raw.replace('<', r'\u003c'))
     return src.replace('@VERSION@', str(version)).encode('utf-8')
 

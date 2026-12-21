@@ -46,6 +46,7 @@ minecraft {
         client {}
         server { args '--nogui' }
         gameTestServer {
+            if (providers.gradleProperty('costSampling').isPresent()) property 'paralleltick.costSampling', 'true'
             if (testVeto) property 'paralleltick.testVeto', 'true'
             if (variant) property 'paralleltick.benchmarkVariant', variant
             if (variant) property 'paralleltick.benchmarkVersion', project.version.toString()

@@ -1,20 +1,20 @@
-# ParallelTick 1.1.0-alpha.5
+# ParallelTick 1.1.0-alpha.6
 
 Minecraft Java 1.20.1 · Forge 47.4.10 · JDK 17 · L4 实验版
 
 同一区块里的多名村民需要感知大量相同目标时，服务端把后续观察者的距离排序分给多个工作线程，自己继续执行当前调用。每份结果都要用当前调用的真实候选、当前距离和原始下标验证。任务过期或没赶上时，主线程立即算一次。所有候选查询、可见性记忆、AI 决策和写入仍按原版顺序运行。
 
-Alpha 5 增加了排序分段抽样。用 `/paralleltick costs` 查看当前会话的距离计算、验证、重排、快照、提交、调度延迟和后台工作。用 `-Dparalleltick.costSampling=false` 启动可关闭这组详细计时。客户端帧时间仍由 `/ptframes` 单独测量。
+Alpha 6 根据实际采用的完整排序数和抽样耗时调整派发。连续三批收益偏低时，暂停对应维度、候选规模和调用间隔的后台任务。暂停期满后先试派最多 12 个任务。静止、少量移动或不支持的候选仍可直接走原有路径。
 
-**实测限制**　开启采样后七种场景的主线程和排序线程 CPU 合计较关闭采样高 1.98%。未达到 0.5% 的目标。正常调度的静止交易区没有发生后台派发。本版供分析工作量和调度成本使用。
+**试用范围**　后台收益集中在同一区块内多名村民需要同时大幅重排的压力场景。正常 AI 调度的静止交易区没有后台派发。请先核对下方的适用条件和实测报告。详细计时默认关闭，需要分析时用 `-Dparalleltick.costSampling=true` 启动后执行 `/paralleltick costs`。
 
-[下载 Forge 1.20.1 实验版](artifacts/1.1.0-alpha.5/paralleltick-forge-1.20.1-1.1.0-alpha.5.jar) · [校验值](artifacts/1.1.0-alpha.5/SHA256SUMS) · [本版实测与限制](docs/Alpha5.md) · [交互报告，下载后打开](docs/ParallelTick-1.1.0-alpha.5-Performance.html)
+[下载 Forge 1.20.1 实验版](artifacts/1.1.0-alpha.6/paralleltick-forge-1.20.1-1.1.0-alpha.6.jar) · [校验值](artifacts/1.1.0-alpha.6/SHA256SUMS) · [本版实测与限制](docs/Alpha6.md) · [交互报告，下载后打开](docs/ParallelTick-1.1.0-alpha.6-Performance.html)
 
-[验证指南](docs/Qualification.md) · [调度与保真设计](docs/ParallelTick-Design.md) · [测试方法](vanilla-bench/README.md) · [客户端](docs/Client.md) · [模组兼容](compat-srg/README.md) · [Alpha 4 结果](docs/Alpha4.md) · [Alpha 3 历史结果](docs/Results.md)
+[验证指南](docs/Qualification.md) · [调度与保真设计](docs/ParallelTick-Design.md) · [测试方法](vanilla-bench/README.md) · [客户端](docs/Client.md) · [模组兼容](compat-srg/README.md) · [Alpha 5 结果](docs/Alpha5.md) · [Alpha 4 结果](docs/Alpha4.md) · [Alpha 3 历史结果](docs/Results.md)
 
 ## 试用和回滚
 
-1. 备份存档，关闭游戏或服务器。移出旧版，将 `paralleltick-forge-1.20.1-1.1.0-alpha.5.jar` 单独放入目标 Forge 实例的 mods。单机装在本地客户端，联机要安装在服务器上才能影响模拟。
+1. 备份存档，关闭游戏或服务器。移出旧版，将 `paralleltick-forge-1.20.1-1.1.0-alpha.6.jar` 单独放入目标 Forge 实例的 mods。单机装在本地客户端，联机要安装在服务器上才能影响模拟。
 2. 仅验证了 Minecraft 1.20.1、Forge 47.4.10 和 ParallelTick 三项清单。加载其他模组、其他 Forge 小版本、深度观察模式或未能注入时会关闭这条优化路径。控制台日志中的 reason 会说明原因。
 3. 有管理权限时运行 `/paralleltick status`。分别在活动前后采集。只有 `parallelUsed` 增加才能说明后台顺序已经被采用。实际游戏中的感知调度较分散，达不到并行门槛时该值会持续为零。
 4. 需要保留复用及本地排序、关闭后台预测时，添加 JVM 参数 `-Dparalleltick.serial=true` 并重启。需要完全取消实时注入时用 `-Dparalleltick.disableLive=true`。要回滚，退出并换回 1.0.0，两个版本不能同装。本模组没有新增存档格式。
@@ -32,7 +32,10 @@ Alpha 5 增加了排序分段抽样。用 `/paralleltick costs` 查看当前会�
 | fullChanges | 有同长旧排列，但增量修复超出预算，需要完整排序的次数。首次建序及长度变化不计入 |
 | localOnly | 在允许并行的规模下，当前旧序失效，但上次排序开销或调用间隔不符合发批条件的次数。该计数不代表已取消的任务数 |
 | smallGroups | 按观察者开销、间隔、维度、规模和快照身份筛选后，不足 8 个同伴而退出的次数 |
-| costSampling、costSamples、waveSamples | 是否启用详细计时、抽中的调用和批次数。耗时为累计纳秒，使用两次读取的差值统计，见本版报告 |
+| policyWaves、policyFullUsed | 已结算的批次数、其中采用的完整排序数。后者不含增量修复 |
+| policySkip、policyBackoff、policyProbe、policyResume | 冷却中跳过派发的组次（同组每刻计一次）、进入或延长冷却的次数、试派批次、恢复常规派发的次数 |
+| policySamples、policyDispatchNs、policyRankNs | 调度器抽样批次、累计派发和触发者本地排序的纳秒数。与详细计时分别运行 |
+| costSampling、costSamples、waveSamples | 是否启用详细计时、抽中的调用和批次数。耗时为累计纳秒，使用两次读取的差值统计，见 [Alpha 5 分段说明](docs/Alpha5.md) |
 | batches、submitted、completed | 已发批次、分派的观察者数、后台算出结果的数量。已算出不代表已采用 |
 | orderThreads、maxContributors | 当前池中线程数、单批被实际采用的结果来自多少个不同工作线程的历史最大值。不能用来推算物理核心利用率 |
 | rejected、late、invalid | 原缓存失效、需要重算时没有可用的后台结果、后台返回的排列与当前顺序不符 |
@@ -50,12 +53,12 @@ Alpha 5 增加了排序分段抽样。用 `/paralleltick costs` 查看当前会�
 ```sh
 (cd bench/frozen && sha256sum -c SHA256SUMS)
 (cd bench/prior && sha256sum -c SHA256SUMS)
-bash scripts/check-archive.sh /path/to/paralleltick-forge-1.20.1-1.1.0-alpha.5.jar
+bash scripts/check-archive.sh /path/to/paralleltick-forge-1.20.1-1.1.0-alpha.6.jar
 bash scripts/check-core.sh
 ./gradlew clean build
 ./gradlew -PgameTests :forge-1.20.1:runGameTestServer
-python3 -B scripts/qualify.py docs/measurements/1.1.0-alpha.5 --jar /path/to/paralleltick-forge-1.20.1-1.1.0-alpha.5.jar
-python3 -B scripts/paired.py docs/measurements/1.1.0-alpha.5/paired --check
+python3 -B scripts/qualify.py docs/measurements/1.1.0-alpha.6 --jar /path/to/paralleltick-forge-1.20.1-1.1.0-alpha.6.jar
+python3 -B scripts/paired.py docs/measurements/1.1.0-alpha.6/paired --check
 bash scripts/box-bench.sh
 ```
 

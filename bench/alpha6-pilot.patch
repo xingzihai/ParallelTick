@@ -1,0 +1,72 @@
+--- a/forge-1.20.1/src/main/java/dev/paralleltick/forge/LiveSort.java
++++ b/forge-1.20.1/src/main/java/dev/paralleltick/forge/LiveSort.java
+@@ -48,3 +48 @@
+-    // Scan is bounded by the slot cache. The much smaller job cap applies
+-    // only after checking that each observer is actually in the snapshot.
+-    private final Slot[] targets = new Slot[MAX_OBSERVERS];
++    private final Slot[] targets = new Slot[jobs.length];
+@@ -245,0 +244 @@
++                    attempted = true;
+@@ -326 +324,0 @@
+-            attempted = true;
+@@ -333 +331 @@
+-            if (bucket.firstSkip(now)) policySkip++;
++            policySkip++;
+@@ -336,4 +334 @@
+-        // A cooling bucket must not consume other dimensions' opportunity.
+-        attempted = true;
+-        boolean measure = bucket.sampleNext();
+-        int eligible = 0;
++        boolean measure = (batches & 7) == 0;
+@@ -349 +344,2 @@
+-            targets[eligible++] = peer;
++            targets[count++] = peer;
++            if (count == limit) break;
+@@ -351 +347 @@
+-        if (eligible < MIN_PEERS) {
++        if (count < MIN_PEERS) {
+@@ -353 +349 @@
+-            Arrays.fill(targets, 0, eligible, null);
++            finishWave();
+@@ -366 +362 @@
+-        for (int i = 0; i < eligible && kept < limit; i++) {
++        for (int i = 0; i < count; i++) {
+@@ -373 +369 @@
+-        Arrays.fill(targets, kept, eligible, null);
++        Arrays.fill(targets, kept, count, null);
+@@ -391 +386,0 @@
+-        bucket.submitted();
+--- a/core/src/main/java/dev/paralleltick/core/live/DispatchPolicy.java
++++ b/core/src/main/java/dev/paralleltick/core/live/DispatchPolicy.java
+@@ -26,2 +25,0 @@
+-        private int sampleIn, lastSkip;
+-        private boolean hasSkipped;
+@@ -30,16 +27,0 @@
+-
+-        // An independent phase per bucket prevents alternating dimensions
+-        // from capturing every sample. Failed submissions do not advance it.
+-        public boolean sampleNext() { return sampleIn == 0; }
+-
+-        public void submitted() {
+-            if (sampleIn == 0) sampleIn = 7;
+-            else sampleIn--;
+-        }
+-
+-        public boolean firstSkip(int tick) {
+-            if (hasSkipped && lastSkip == tick) return false;
+-            hasSkipped = true;
+-            lastSkip = tick;
+-            return true;
+-        }
+--- a/core/src/test/java/dev/paralleltick/core/live/PredictionTest.java
++++ b/core/src/test/java/dev/paralleltick/core/live/PredictionTest.java
+@@ -187,9 +186,0 @@
+-        var other = policy.group(384,20);
+-        for (int i=0; i<130; i++) {
+-            check(lane.sampleNext()==(i%8==0));
+-            lane.submitted();
+-            check(other.sampleNext()==(i%8==0));
+-            other.submitted();
+-        }
+-        check(lane.firstSkip(0) && !lane.firstSkip(0) && lane.firstSkip(1));
+-        check(other.firstSkip(1) && !other.firstSkip(1));

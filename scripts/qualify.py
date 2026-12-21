@@ -24,7 +24,7 @@ def read(path):
 def extract(raw, clients, number):
     """Do not copy machine paths, Java options, launcher output or chat into the archive."""
     results = {}
-    for key in ('build', 'qa', 'off'):
+    for key in (('build', 'qa', 'off','detailed') if number==6 else ('build','qa','off')):
         lines = []
         for row in read(raw / (key + '.log')):
             line = row.split('[STDOUT]: ', 1)[-1]
@@ -65,14 +65,22 @@ def fields(line):
     return dict(token.split('=', 1) for token in line.split() if '=' in token)
 
 
-def status(line, enabled, reason='jvm-off'):
+def status(line, enabled, version, reason='jvm-off', detailed=False):
     data = fields(line)
     require(data['live'] == str(enabled).lower() and data['reason'] == ('verified' if enabled else reason)
             and data['faults'] == '0', 'Unexpected status in ' + line)
     require(0 <= int(data['parallelUsed']) <= int(data['submitted']), 'Unexpected adoption count')
     require(int(data['applied']) == sum(int(data[k]) for k in ('direct', 'reused', 'parallelUsed')),
             'Inconsistent call breakdown')
-    require(data['costSampling'] == str(enabled).lower() and min(int(data['costSamples']),
+    sampling = enabled and (version.endswith('.5') or detailed)
+    if version.endswith('.6'):
+        require(int(data['policyWaves'])<=int(data['batches'])<=int(data['policyWaves'])+1, 'Wave accounting')
+        require(0<=int(data['policyFullUsed'])<=int(data['parallelUsed']), 'Full sort accounting')
+        require(0<=int(data['policySamples'])<=int(data['batches']), 'Timing accounting')
+        if not detailed:
+            require(all(int(data[key])==0 for key in ['costSamples','waveSamples','workSamples','keysNs']),
+                    'Detailed timing enabled by default')
+    require(data['costSampling'] == str(sampling).lower() and min(int(data['costSamples']),
             int(data['waveSamples'])) >= 0, 'Unexpected sampling state')
     if not enabled:
         require(all(data[k] == '0' for k in ('applied', 'submitted', 'orderThreads', 'parallelUsed',
@@ -91,7 +99,9 @@ def check_build(lines, number):
     one(lines, 'BUILD SUCCESSFUL')
     exact(lines, 'PT_COST_TEST phases=512 lanes=2 disabled=true')
     if number == 6:
-        one(lines, 'PT_POLICY_TEST')
+        result = fields(one(lines,'PT_POLICY_TEST'))
+        require(int(result['cases'])==4620 and int(result['proofs'])>=385 and
+                all(result[k]=='true' for k in ['wrap','isolation','recovery']), 'Policy or inversion proof')
     require(one(lines, 'PT_INCREMENTAL').startswith(
         'PT_INCREMENTAL exhaustive=59049 sizes=511 reverse=true ties=true '), 'Incremental order coverage')
     exact(lines, 'PT_RUNS cases=6132 lengths=511 run=8', 'PT_BUDGET cases=960 exactCutoff=true')
@@ -112,18 +122,34 @@ def check_natural(lines, enabled):
         require(int(row[counter]) > 0 if enabled else not any(counts), scene + ' unexpected execution path')
 
 
-def check_server(lines, enabled):
+def check_server(lines, enabled, version, detailed=False):
     live = str(enabled).lower()
     one(lines, 'BUILD SUCCESSFUL')
-    one(lines, 'All 12 required tests passed')
+    if version.endswith('.6'):
+        one(lines,'All 14 required tests passed')
+        for label in ('PT_ISOLATION checks=3072','PT_ADAPT checks=1024'):
+            rec = fields(one(lines,label))
+            require(rec['live']==live and rec['faults']==rec['mismatches']=='0',label)
+            if label.startswith('PT_ISOLATION'):
+                require(int(rec['probeJobs'])==(12 if enabled else 0), 'Probe size')
+                keys=['abBackoff','cWhileSkipped']
+            else:
+                keys=['policyBackoff','policySkip','policyProbe','policyResume']
+                require((int(rec['invalid'])+int(rec['late'])>0)==enabled,'Stale controls')
+            for k in keys:
+                require(int(rec[k])>0 if enabled else int(rec[k])==0, label+' '+k)
+    else:
+        one(lines, 'All 12 required tests passed')
     exact(lines, CLOSED, REDSTONE, 'PT_CADENCE interval=20 checks=96 dispatch=' + live,
           'PT_GATE checks=256 easyBatches=0 hardDispatch=' + live,
           'PT_NAVIGATION searches=3 wallAvoided=true offRouteShortcut=true',
           'PT_COLLISION frames=3 queries=9 staleRejected=2 orderMismatches=0',
           'PT_QUIET isolatedBatches=0 settledBatches=0',
           'PT_BATCH workers=2 batches=6 accepted=2 stale=4 queries=768 mismatches=0')
-    status(one(lines, 'PT_LIVE calls=73'), enabled)
-    wave = status(one(lines, 'PT_WAVE checks=640 replacements=8'), enabled)
+    status(one(lines, 'PT_LIVE calls=73'), enabled, version, detailed=detailed)
+    wave = status(one(lines, 'PT_WAVE checks=640 replacements=8'), enabled, version, detailed=detailed)
+    if detailed:
+        require(min(int(wave[k]) for k in ['waveSamples','costSamples'])>0, 'Detailed diagnostics')
     require((int(wave['batches']) > 0) == enabled, 'Unexpected cohort dispatch')
     for marker in ('PT_PROFILE', 'PT_EXPIRY', 'PT_DENSE'):
         require('profile=done ticks=20/20' in one(lines, marker), marker)
@@ -140,18 +166,19 @@ def check_client(lines, enabled, version):
     used, contributors = int(dense['adopted']), int(dense['contributors'])
     require(dense['faults'] == '0' and ((0 < used <= 3072 and contributors == 2)
             if enabled else used == contributors == 0), 'Integrated worker adoption')
-    sensors = status(one(lines, 'PTCLIENT sensors=64'), enabled)
+    sensors = status(one(lines, 'PTCLIENT sensors=64'), enabled, version)
     require(int(sensors['verified']) >= 352 and int(sensors['parallelUsed']) == used,
             'Incomplete client checks')
     if enabled:
-        require(int(sensors['costSamples']) > 0, 'Missing integrated cost samples')
+        key = 'policySamples' if version.endswith('.6') else 'costSamples'
+        require(int(sensors[key]) > 0, 'Missing integrated cost samples')
 
 
 def check_srg(lines, active, version, sha, entries):
     exact(lines, 'variant active checks 2' if active else 'variant pack checks 6',
           f'artifact paralleltick-forge-1.20.1-{version}.jar {sha}', REDSTONE, 'verified',
           'PT_TRACE ticks=100 count=64 move=30 replace=60 overlap=80 orderHash=526cf3e05aaa1785')
-    lab = status(one(lines, 'PT_LABSTATUS'), active, 'unverified-mods')
+    lab = status(one(lines, 'PT_LABSTATUS'), active, version, 'unverified-mods')
     if active:
         overlay = f'ORIGINAL {sha} unchanged entries {entries} test entries'
         require(int(one(lines, overlay).split()[-1]) > 0 and int(lab['applied']) > 0
@@ -187,13 +214,16 @@ def main():
         if args.collect:
             records = extract(args.collect, args.clients, number)
         else:
-            records = {key: read(checks / (key + '.txt')) for key in FILES}
+            records = {key: read(checks / (key + '.txt')) for key in (FILES+('detailed',) if number==6 else FILES)}
         check_build(records['build'], number)
         with ZipFile(args.jar) as jar:
             entries = len(jar.namelist())
             require('dev/paralleltick/core/live/SortCosts.class' in jar.namelist(), 'Missing SortCosts')
+            if number==6:
+                require('dev/paralleltick/core/live/DispatchPolicy.class' in jar.namelist(), 'Policy missing')
+                check_server(records['detailed'], True, version, detailed=True)
         for enabled in (True, False):
-            check_server(records['qa' if enabled else 'off'], enabled)
+            check_server(records['qa' if enabled else 'off'], enabled, version)
             check_client(records['client' if enabled else 'client-off'], enabled, version)
             check_srg(records['active' if enabled else 'pack'], enabled, version, digest(args.jar), entries)
         if args.collect:

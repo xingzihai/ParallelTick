@@ -100,7 +100,7 @@ public final class PredictionPool implements AutoCloseable {
                 double dx = x - xyz[q], dy = y - xyz[q+1], dz = z - xyz[q+2];
                 keys[i] = dx * dx + dy * dy + dz * dz;
             }
-            return work.rank(keys, order.length, job.prior);
+            return work.rankAfterFull(keys, order.length, job.prior);
         }
     }
 
@@ -161,7 +161,7 @@ public final class PredictionPool implements AutoCloseable {
         SortCosts.Workers sample = frame.sample;
         long delay = sample == null ? 0 : System.nanoTime() - frame.dispatch;
         long compute = 0;
-        int measured = 0;
+        int measured = 0, published = 0;
         try {
             Scratch local = LOCAL.get();
             for (int i = first; i < jobs.length && !frame.cancelled; i += stride) {
@@ -183,12 +183,13 @@ public final class PredictionPool implements AutoCloseable {
                 job.repaired = local.work.repairs() != before;
                 job.worker = Thread.currentThread().getId();
                 job.result = answer;
-                completed.increment();
+                published++;
             }
         } catch (RuntimeException | LinkageError failure) {
             failures.increment();
             frame.cancel();
         } finally {
+            if (published != 0) completed.add(published);
             if (sample != null) sample.record(delay, measured, compute);
         }
     }

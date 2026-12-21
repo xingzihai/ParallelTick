@@ -40,7 +40,7 @@ public final class ParallelTick {
 
     public ParallelTick(FMLJavaModLoadingContext context) {
         var config = new ForgeConfigSpec.Builder();
-        allowSamples = config.comment("Allow bounded, operator-triggered L4 diagnostics. Does not control internal sort timing. Use -Dparalleltick.costSampling=false to disable it.")
+        allowSamples = config.comment("Allow bounded, operator-triggered L4 diagnostics. Does not control internal sort timing. Use -Dparalleltick.costSampling=true for detailed timing.")
                 .worldRestart().define("allowSamples", true);
         allowLive = config.comment("Use verified stable order reuse on the supported Forge installation.",
                         "To disable injection at launch, use -Dparalleltick.disableLive=true.")

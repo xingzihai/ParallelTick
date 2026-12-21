@@ -30,9 +30,10 @@ python3 -B scripts/vanilla_report.py "$out/control" --create "$archive/vanilla"
 python3 -B scripts/paired.py "$out/paired" "${@:3}"
 python3 -B scripts/paired.py "$out/paired" --create "$archive/paired"
 python3 -B scripts/paired.py "$archive/paired" --check
-for mode in qa off;do
+for mode in qa off detailed;do
     extra=()
     if [[ $mode == off ]];then extra+=(-PdisableLive); fi
+    if [[ $mode == detailed ]];then extra+=(-PcostSampling); fi
     ./gradlew "${flags[@]}" -PgameTests "${extra[@]}" :forge-1.20.1:runGameTestServer > "$out/$mode.log" 2>&1
     grep -q '^PT_WAVE checks=640 replacements=8 .*faults=0' "$out/$mode.log"
     test "$(grep -c '^PT_NATURAL .*faults=0 mismatches=0' "$out/$mode.log")" -eq 3
@@ -42,5 +43,7 @@ for mode in qa off;do
     grep -q '^PT_BATCH workers=2 batches=6 accepted=2 stale=4 queries=768 mismatches=0' "$out/$mode.log"
     grep -q "^PT_CADENCE interval=20 checks=96 dispatch=$dispatch" "$out/$mode.log"
     grep -q '^PT_QUIET isolatedBatches=0 settledBatches=0' "$out/$mode.log"
-    grep -q 'All 12 required tests passed' "$out/$mode.log"
+    grep -q "^PT_ADAPT checks=1024 live=$dispatch .*faults=0 mismatches=0" "$out/$mode.log"
+    grep -q "^PT_ISOLATION checks=3072 live=$dispatch .*faults=0 mismatches=0" "$out/$mode.log"
+    grep -q 'All 14 required tests passed' "$out/$mode.log"
 done

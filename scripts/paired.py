@@ -18,7 +18,8 @@ CONTROL = """
     public static void reset(MinecraftServer server, String mode) {
         LiveSort.stop(server);
         EarlierSort.stop(server);
-        System.setProperty("paralleltick.costSampling", mode.equals("unsampled") ? "false" : "true");
+        if (mode.equals("unsampled")) System.setProperty("paralleltick.costSampling", "false");
+        else System.clearProperty("paralleltick.costSampling");
         previous = mode.equals("@OLD@");
         if (previous) EarlierSort.start(server, 2, null);
         else LiveSort.start(server, mode.equals("serial") ? 0 : 2, null);
@@ -92,6 +93,9 @@ COUNTERS = FIELDS + ['directRepairs', 'parallelRepairs', 'fullChanges', 'smallGr
 SAMPLED = ('costSamples','waveSamples','rankSamples','retrySamples','laneSamples','workSamples','adoptedSamples',
            'keysNs','verifyNs','rankNs','retryNs','snapshotNs','submitNs','queueNs','workNs','adoptedNs')
 
+POLICY = ('policySkip','policyProbe','policyBackoff','policyResume','policySamples','policyDispatchNs',
+          'policyRankNs','policyWaves','policyFullUsed')
+
 
 def extra_counter(key):
     return (key.endswith(('Ns','Samples')) or key.startswith(('cost','wave','policy'))) and key not in (
@@ -107,12 +111,23 @@ def checks(mode, scene, before, after, threads, pool, extra, where):
         if mode=='alpha4':
             require('costSampling' not in state,where+' expected uninstrumented Alpha 4')
         else:
-            require(state['costSampling']==str(mode!='unsampled').lower(),where+' sampling switched')
+            require(state['costSampling']==str(mode=='alpha5').lower(),where+' sampling switched')
             require(all(int(state[k])>=0 for k in SAMPLED),where+' missing cost counters')
-            if mode!='unsampled':
+            if mode=='alpha5':
                 # Only verify exact cadence on the owner thread. Worker totals may cross a window edge.
                 require(int(state['costSamples'])==(int(state['applied'])+126)//127,where+' call sampling')
                 require(int(state['waveSamples'])==(int(state['batches'])+16)//17,where+' wave sampling')
+            else:
+                require(all(int(state[k])==0 for k in SAMPLED),where+' unexpected detailed samples')
+        if mode in ('alpha6','serial'):
+            require(all(int(state[k])>=0 for k in POLICY),where+' missing scheduling counters')
+            batches = int(state['batches'])
+            require(int(state['policySamples'])==(batches+7)//8,where+' scheduling cadence')
+            # An open wave is counted on submission and settled on the next tick.
+            require(0<=batches-int(state['policyWaves'])<=1,where+' unsettled batches')
+            require(int(state['policyFullUsed'])<=int(state['parallelUsed']),where+' settled orders')
+        else:
+            require(not any(k in state for k in POLICY),where+' unexpected scheduling counters')
     extra_keys = [k for k in after if extra_counter(k)]
     require(set(extra_keys)=={k for k in before if extra_counter(k)},where+' counters changed')
     keys = COUNTERS + extra_keys
@@ -129,9 +144,7 @@ def checks(mode, scene, before, after, threads, pool, extra, where):
         require(int(before['applied'])==WARM*32 and counters['applied']==N*32,where+' sensor count')
         full = counters['direct']+counters['parallelUsed']-counters['directRepairs']-counters['parallelRepairs']
         require(full==counters['fullChanges'],where+' full change count')
-    if mode=='unsampled':
-        require(all(int(after[k])==0 for k in SAMPLED),where+' unexpected samples')
-    elif mode!='alpha4':
+    if mode=='alpha5':
         require(counters['retrySamples']<=counters['rankSamples']<=counters['costSamples'],where+' repair sampling')
         require(counters['retryNs']<=counters['rankNs'],where+' repair durations')
         require(counters['adoptedSamples']<=counters['parallelUsed'],where+' adopted samples')
@@ -228,7 +241,7 @@ def compute(folder,dest):
             require(row['n']==N*len(ORDERS),scene+' incomplete samples')
             if scene.startswith('turn') and mode!='serial':
                 require(row['parallelUsed']>0 and row['contributors']==2,scene+' missing two-worker adoption')
-            if scene.startswith('turn') and mode not in ('alpha4','unsampled','serial'):
+            if scene.startswith('turn') and mode=='alpha5':
                 require(min(row['waveSamples'],row['costSamples'])>0,scene+' missing samples')
             totals.append(row)
         group = [w for w in windows if w['scene']==scene]

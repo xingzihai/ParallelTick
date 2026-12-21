@@ -179,7 +179,85 @@ public final class PredictionTest {
         System.out.println("PT_COST_TEST phases=512 lanes=2 disabled=true");
     }
 
+    private static void dispatch() {
+        var policy = new DispatchPolicy();
+        var lane = policy.group(384, 1);
+        int tick = Integer.MAX_VALUE-1;
+        check(lane == policy.group(511, 1));
+        var other = policy.group(384,20);
+        for (int i=0; i<130; i++) {
+            check(lane.sampleNext()==(i%8==0));
+            lane.submitted();
+            check(other.sampleNext()==(i%8==0));
+            other.submitted();
+        }
+        check(lane.firstSkip(0) && !lane.firstSkip(0) && lane.firstSkip(1));
+        check(other.firstSkip(1) && !other.firstSkip(1));
+        for (int i=0; i<2; i++) check(lane.finish(tick++,16,0) == DispatchPolicy.Event.CONTINUE);
+        check(lane.finish(tick,16,7) == DispatchPolicy.Event.BACKOFF);
+        check(policy.group(384,20).allowance(tick)==64 && policy.group(512,1).allowance(tick)==64);
+        check(new DispatchPolicy().group(384,1).allowance(tick)==64);
+        for (int delay : new int[]{4,8,16,32,64,64}) {
+            check(lane.allowance(tick+delay-1)==0);
+            tick+=delay;
+            check(lane.allowance(tick)==12 && lane.probing());
+            check(lane.finish(tick,12,0)==DispatchPolicy.Event.BACKOFF);
+        }
+        check(lane.allowance(tick+64)==12);
+        check(lane.finish(tick+64,12,6)==DispatchPolicy.Event.RESUME);
+        check(lane.allowance(tick+65)==64 && !lane.probing());
+        var slow = policy.group(128,20);
+        slow.timing(Long.MAX_VALUE, 1);
+        for (int i=0; i<3; i++) slow.timing(10_000,500);
+        check(slow.finish(0,16,16)==DispatchPolicy.Event.CONTINUE);
+        check(slow.finish(20,16,16)==DispatchPolicy.Event.CONTINUE);
+        check(slow.finish(40,16,16)==DispatchPolicy.Event.BACKOFF);
+        check(slow.allowance(119)==0 && slow.allowance(120)==12);
+        check(slow.finish(120,12,12)==DispatchPolicy.Event.RESUME);
+        for (int i=0; i<100; i++) {
+            slow.timing(400,1000);
+            check(slow.finish(140+20*i,16,i%3==2 ? 15 : 0)==DispatchPolicy.Event.CONTINUE);
+        }
+        var a = new Prediction.Workspace();
+        var b = new Prediction.Workspace();
+        var random = new Random(6174123);
+        int proofs=0, cases=0;
+        for (int n=128; n<=512; n++) {
+            double[] keys = new double[n];
+            short[] raw = new short[n];
+            for (int i=0; i<n; i++) { keys[i]=i; raw[i]=(short)i; }
+            Prediction hint = Prediction.rank(keys);
+            for (int j=0; j<12; j++) {
+                for (int i=0; i<n; i++) keys[i] = switch (j) {
+                    case 0 -> n-i;
+                    case 1 -> i;
+                    case 2 -> i%2==0 ? -0.0 : +0.0;
+                    case 3 -> i%3==1 ? Double.NaN : 0.0;
+                    case 4 -> i + random.nextInt(9);
+                    case 5 -> i + random.nextInt(25);
+                    default -> random.nextInt(32);
+                };
+                boolean proved = Prediction.Workspace.exceedsBudget(keys,raw);
+                long before = a.repairs();
+                var expected = a.rank(keys,n,hint);
+                var actual = b.rankAfterFull(keys,n,hint);
+                if (proved) {
+                    proofs++;
+                    check(a.repairs()==before);
+                }
+                check(actual.validFor(keys,n) && a.repairs()==b.repairs());
+                for (int i=0; i<n; i++) check(actual.index(i)==expected.index(i));
+                hint = actual;
+                for (int i=0; i<n; i++) raw[i]=(short)hint.index(i);
+                cases++;
+            }
+        }
+        check(proofs>=385);
+        System.out.println("PT_POLICY_TEST cases="+cases+" proofs="+proofs+" wrap=true isolation=true recovery=true");
+    }
+
     public static void main(String[] args) throws Exception {
+        dispatch();
         sampling();
         incremental();
         mergeRuns();

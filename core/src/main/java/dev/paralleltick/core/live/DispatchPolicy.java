@@ -1,0 +1,93 @@
+package dev.paralleltick.core.live;
+
+/**
+ * Owner-thread-only scheduling feedback. Each level owns an independent table.
+ * A refusal never bypasses validation or changes which entities are processed.
+ */
+public final class DispatchPolicy {
+    private final Bucket[] groups = new Bucket[8];
+
+    public Bucket group(int size, int interval) {
+        if (size < 128 || size > 512 || (interval != 1 && interval != 20)) {
+            throw new IllegalArgumentException("Unsupported cohort");
+        }
+        int index = (size >>> 7) - 1 + (interval == 20 ? 4 : 0);
+        Bucket g = groups[index];
+        if (g == null) groups[index] = g = new Bucket(interval);
+        return g;
+    }
+
+    public enum Event { CONTINUE, BACKOFF, RESUME }
+
+    public static final class Bucket {
+        private final int cadence;
+        private int strikes, delay, pausedAt, observations;
+        private long launch, local;
+        private int sampleIn, lastSkip;
+        private boolean hasSkipped;
+
+        private Bucket(int cadence) { this.cadence = cadence; }
+
+        // An independent phase per bucket prevents alternating dimensions
+        // from capturing every sample. Failed submissions do not advance it.
+        public boolean sampleNext() { return sampleIn == 0; }
+
+        public void submitted() {
+            if (sampleIn == 0) sampleIn = 7;
+            else sampleIn--;
+        }
+
+        public boolean firstSkip(int tick) {
+            if (hasSkipped && lastSkip == tick) return false;
+            hasSkipped = true;
+            lastSkip = tick;
+            return true;
+        }
+
+        public boolean probing() { return delay != 0; }
+
+        /** Unsigned difference handles an int tick counter crossing its sign bit. */
+        public int allowance(int now) {
+            if (delay == 0) return PredictionPool.MAX_JOBS;
+            return Integer.compareUnsigned(now - pausedAt, delay * cadence) < 0 ? 0 : 12;
+        }
+
+        // An estimate for the one synchronous trigger, not a measurement of CPU saved.
+        // Reject outliers such as JVM pauses. At most one observation per sampled wave.
+        public void timing(long dispatchNs, long rankNs) {
+            if (dispatchNs <= 0 || rankNs <= 0 || dispatchNs > 2_000_000 || rankNs > 2_000_000) return;
+            if (observations == 0) {
+                launch = dispatchNs;
+                local = rankNs;
+            } else {
+                launch += (dispatchNs - launch) / 4;
+                local += (rankNs - local) / 4;
+            }
+            if (observations < 3) observations++;
+        }
+
+        /** Count only accepted full sorts. Cheap repairs cannot justify expensive speculation. */
+        public Event finish(int tick, int sent, int full) {
+            if (sent <= 0 || sent > PredictionPool.MAX_JOBS || full < 0 || full > sent)
+                throw new IllegalArgumentException("Invalid cohort feedback");
+            // Require headroom over snapshot + submission. A probe has a smaller population,
+            // so use it to retest adoption, then learn fresh costs on the next full waves.
+            boolean weak = full * 2 < sent || (delay == 0 && observations >= 3 && local * full < 2 * launch);
+            if (weak) {
+                if (delay != 0 || ++strikes >= 3) {
+                    delay = delay == 0 ? 4 : Math.min(64, delay * 2);
+                    pausedAt = tick;
+                    strikes = observations = 0;
+                    return Event.BACKOFF;
+                }
+            } else {
+                strikes = 0;
+                if (delay != 0) {
+                    delay = observations = 0;
+                    return Event.RESUME;
+                }
+            }
+            return Event.CONTINUE;
+        }
+    }
+}

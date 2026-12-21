@@ -5,6 +5,10 @@ if (( $# > 1 )); then echo 'Usage: bash scripts/check-archive.sh [DELIVERED_JAR]
 extra=()
 if (( $# == 1 ));then extra=("$(realpath "$1")");fi
 cd "$(dirname "$0")/.."
+# Check the actual files used to compile the controls as well as their timing logs.
+for control in bench/frozen bench/prior bench/prior/a{3,4,5}; do
+    (cd "$control" && sha256sum -c SHA256SUMS)
+done
 m=docs/measurements/1.1.0-alpha.3
 for n in 1 2; do
     python3 -B scripts/verify.py "docs/measurements/1.1.0-alpha.$n"
@@ -38,3 +42,6 @@ for n in $(seq 5 "${current##*.}"); do
     python3 -B scripts/paired_chart.py "$folder" --check
     sha256sum -c "artifacts/$version/SHA256SUMS"
 done
+if [[ -d docs/measurements/1.1.0-alpha.6/pilot ]]; then
+    python3 -B scripts/paired.py docs/measurements/1.1.0-alpha.6/pilot/paired --check
+fi
