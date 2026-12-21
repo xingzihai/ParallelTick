@@ -95,7 +95,8 @@ if __name__ == '__main__':
     version = next(line.split('=')[1] for line in (ROOT/'gradle.properties').read_text().splitlines()
                    if line.startswith('modVersion='))
     n = int(version.rsplit('.',1)[1])
-    require(10 <= n <= 14, 'Unsupported phase-two release')
+    require(n >= 10, 'Expected at least Alpha 10')
+    n = min(n, 14)  # Historical phase-two results stay frozen.
     notes = ROOT/'docs'/'Phase2.md'
     text = notes.read_text(encoding='utf-8')
     require(text.count(OPEN) == text.count(CLOSE) == 1 and text.index(OPEN)<text.index(CLOSE), 'Markers')

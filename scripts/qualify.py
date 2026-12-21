@@ -107,6 +107,9 @@ def check_build(lines, number):
         suites += ('TerrainRevision',)
     if number >= 14:
         suites += ('WorkBudget',)
+    if number >= 15:
+        suites += ('DistancePartition',)
+        exact(lines,'PT_PARTITIONS checks=5790 used=1925 skew=true ieee=true ties=true')
     for name in suites:
         one(lines, name + 'Test passed')
     for task in ('performanceCheck', 'orderPerformanceCheck', 'probePerformanceCheck'):
@@ -144,7 +147,7 @@ def check_server(lines, enabled, version, detailed=False):
     one(lines, 'BUILD SUCCESSFUL')
     if int(version.rsplit('.', 1)[1]) >= 6:
         n = int(version.rsplit('.', 1)[1])
-        one(lines, f'All {8 + min(n, 9)} required tests passed')
+        one(lines, f'All {8 + min(n, 9) + int(n >= 15)} required tests passed')
         if n >= 7:
             workload = fields(one(lines, f'PT_WORKLOAD live={live} checks=320'))
             require(workload['workload']=='done' and workload['ticks']=='24/24'
@@ -178,6 +181,11 @@ def check_server(lines, enabled, version, detailed=False):
         if n >= 13:
             exact(lines,'PT_TERRAIN sameMask=true rollback=true sections=2 shortcut=true command='+live)
             one(lines, 'PT_TERRAIN_COST pairs=32')
+        if n >= 15:
+            nether = fields(one(lines,'PT_NETHER live='+live))
+            require(nether['checks']=='320' and nether['replaced']=='1' and nether['mismatches']=='0'
+                    and int(nether['applied'])==319*int(enabled) and int(nether['fallback'])==int(enabled)
+                    and (int(nether['waves'])>0 if enabled else nether['waves']=='0'), 'Piglin sensor mismatch')
         if n >= 14:
             order = fields(one(lines,'PT_BUDGET_ORDER live='+live))
             require(order['mismatches']=='0' and (0 < int(order['orders']) <= int(order['lanes'])
@@ -255,14 +263,14 @@ def check_srg(lines, active, version, sha, entries):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('folder', type=Path, help='Archive directory named 1.1.0-alpha.4 through 1.1.0-alpha.14')
+    parser.add_argument('folder', type=Path, help='Archive directory named 1.1.0-alpha.4 through 1.1.0-alpha.15')
     parser.add_argument('--jar', type=Path, required=True)
     parser.add_argument('--collect', type=Path, help='Raw build.log, qa.log, off.log and srg/ directory')
     parser.add_argument('--clients', type=Path, help='Parent of aN-on and aN-off directories')
     args = parser.parse_args()
     version = args.folder.name
-    if not re.fullmatch(r'1\.1\.0-alpha\.(?:[4-9]|1[0-4])', version):
-        parser.error('Expected an Alpha 4 through 14 archive directory')
+    if not re.fullmatch(r'1\.1\.0-alpha\.(?:[4-9]|1[0-5])', version):
+        parser.error('Expected an Alpha 4 through 15 archive directory')
     if bool(args.collect) != bool(args.clients):
         parser.error('Use --collect and --clients together')
     number = int(version.rsplit('.', 1)[1])

@@ -14,6 +14,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.animal.Cat;
 import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.monster.piglin.Piglin;
+import net.minecraft.world.entity.monster.piglin.PiglinBrute;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.sensing.NearestLivingEntitySensor;
 import net.minecraft.world.entity.decoration.ArmorStand;
@@ -57,7 +59,7 @@ public final class LiveSort {
     private final long[] contributors = new long[16];
     private PredictionPool.Frame frame;
     private PredictionPool.Layout learned;
-    private long sharedFrames;
+    private long sharedFrames, netherOrders;
     private long applied, submitted, fallback, rejected, dropped, bypass, failures;
     private long reused, direct, parallel, parallelRepairs, batches, late, invalid, cooldowns;
     private long fullChanges, localOnly, smallGroups;
@@ -201,7 +203,8 @@ public final class LiveSort {
                 + " directRepairs=" + s.work.repairs() + " parallelRepairs=" + s.parallelRepairs
                 + " fullChanges=" + s.fullChanges + " localOnly=" + s.localOnly + " smallGroups=" + s.smallGroups
                 + " batches=" + s.batches + " late=" + s.late + " invalid=" + s.invalid
-                + " sharedFrames=" + s.sharedFrames
+                + " sharedFrames=" + s.sharedFrames + " netherOrders=" + s.netherOrders
+                + " partitionRanks=" + s.work.partitions()
                 + " cooldowns=" + s.cooldowns + " maxContributors=" + s.maxContributors
                 + " completed=" + (s.pool == null ? 0 : s.pool.completed())
                 + " " + s.feedback() + " " + s.costs.stats()
@@ -212,7 +215,9 @@ public final class LiveSort {
     public static boolean apply(ServerLevel level, LivingEntity observer, List<LivingEntity> candidates) {
         LiveSort s = LOCAL.get();
         if (s == null || !s.enabled() || s.inside || level.getServer() != s.server) return false;
-        if (observer.getClass() != Villager.class || observer.level() != level || observer.isRemoved()
+        Class<?> observerType = observer.getClass();
+        boolean nether = observerType == Piglin.class || observerType == PiglinBrute.class;
+        if ((!nether && observerType != Villager.class) || observer.level() != level || observer.isRemoved()
                 || candidates.getClass() != ArrayList.class || candidates.size() < MIN
                 || candidates.size() > Prediction.LIMIT) {
             s.bypass++;
@@ -223,7 +228,7 @@ public final class LiveSort {
         boolean timing = window != null && window.recording();
         long started = timing ? System.nanoTime() : 0;
         try {
-            if (!s.prepare(level, observer, candidates)) {
+            if (!s.prepare(level, observer, (ArrayList<LivingEntity>) candidates)) {
                 s.fallback++;
                 return false;
             }
@@ -245,6 +250,7 @@ public final class LiveSort {
             candidates.set(i, s.scratch[i]);
             s.scratch[i] = null;
         }
+        if (nether) s.netherOrders++;
         s.applied++;
         return true;
     }
@@ -273,10 +279,29 @@ public final class LiveSort {
         count = fullUsed = distinct = 0;
     }
 
-    private boolean prepare(ServerLevel level, LivingEntity observer, List<LivingEntity> list) {
+    // Keep the long candidate loops separate from scheduling and feedback.
+    // The exact-class check at entry excludes modded list implementations.
+    private boolean readDistances(LivingEntity observer, ArrayList<LivingEntity> list, int n) {
+        double[] current = keys;
+        for (int i = 0; i < n; ++i) {
+            LivingEntity candidate = list.get(i);
+            Class<?> type = candidate.getClass();
+            if (type != ArmorStand.class && type != Villager.class && type != ServerPlayer.class
+                    && type != Cat.class && type != IronGolem.class && type != Zombie.class
+                    && type != Piglin.class && type != PiglinBrute.class) return false;
+            current[i] = observer.distanceToSqr(candidate);
+        }
+        return true;
+    }
+
+    private void gather(ArrayList<LivingEntity> list, Prediction order, int n) {
+        for (int i = 0; i < n; i++) scratch[i] = list.get(order.index(i));
+    }
+
+    private boolean prepare(ServerLevel level, LivingEntity observer, ArrayList<LivingEntity> list) {
         int now = server.getTickCount();
         if (now != lastTick) {
-            finishWave();
+            if (frame != null) finishWave();
             learned = null;
             if (pool != null && pool.failures() != 0) throw new IllegalStateException("Prediction worker failed");
             lastTick = now;
@@ -294,19 +319,12 @@ public final class LiveSort {
         slot.seen = now;
         boolean sample = costs.call();
         long start = sample ? System.nanoTime() : 0;
-        for (int i = 0; i < n; ++i) {
-            LivingEntity candidate = list.get(i);
-            Class<?> type = candidate.getClass();
-            if (type != Villager.class && type != ArmorStand.class && type != ServerPlayer.class
-                    && type != Cat.class && type != IronGolem.class && type != Zombie.class) {
-                slot.lastSortExpensive = false;
-                slot.layout = null;
-                slot.order = null;
-                return false;
-            }
-            keys[i] = observer.distanceToSqr(candidate);
+        if (!readDistances(observer, list, n)) {
+            slot.lastSortExpensive = false;
+            slot.layout = null;
+            slot.order = null;
+            return false;
         }
-
         if (sample) {
             long next = System.nanoTime();
             costs.keys(next-start);
@@ -397,7 +415,7 @@ public final class LiveSort {
             }
             slot.order = order;
         }
-        for (int i = 0; i < n; ++i) scratch[i] = list.get(order.index(i));
+        gather(list, order, n);
         return true;
     }
 

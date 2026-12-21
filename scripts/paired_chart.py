@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the Alpha 5 through 14 reports from the independently verified benchmark tables."""
+"""Render the Alpha 5 through 15 reports from the independently verified benchmark tables."""
 import argparse
 import csv
 import json
@@ -38,11 +38,11 @@ def numbers(row, fields):
     return result
 
 
-def collect(folder, version):
+def collect(folder, version, group='paired'):
     old, current = 'alpha'+str(version-1), 'alpha'+str(version)
     control = 'unsampled' if version == 5 else 'serial'
     modes = (current, old, control, 'vanilla')
-    paired = folder/'paired'
+    paired = folder/group
     totals = table(paired/'summary.csv', 21) + table(folder/'vanilla/summary.csv', 7)
     values = {scene: {} for scene in SCENES}
     windows = {scene: {} for scene in SCENES}
@@ -80,7 +80,9 @@ def collect(folder, version):
 
 
 def render(folder, version):
-    raw = json.dumps(collect(folder, version), separators=(',', ':'), allow_nan=False)
+    groups = ('paired','r1','r2')
+    data = ([collect(folder,version,g) for g in groups] if version >= 15 else collect(folder,version))
+    raw = json.dumps(data, separators=(',', ':'), allow_nan=False)
     src = (ROOT/'scripts/paired_dashboard.html').read_text(encoding='utf-8')
     if version >= 6:
         panel = (ROOT/'scripts/policy_panel.js').read_text(encoding='utf-8')
@@ -101,6 +103,31 @@ def render(folder, version):
     if version >= 10:
         src = src.replace('同世界中每种模式各计时 768 刻。',
                           '同世界中每种模式各计时 768 刻。零提交表示本场景没有派发排序任务，耗时变化不能归因于后台排序。')
+    if version >= 15:
+        from balanced import arms, parse, arm, change
+        rows = [row for ix,g in enumerate(groups)
+                for row in parse((folder/g/'paired.log').read_text(),ix)[1]]
+        prev,now,serial = [arm(rows,mode) for mode in arms(version)]
+        overview = f"""<section>
+    <h2>三轮合计 · 48,384 个 Forge 计时刻</h2>
+    <p>α{version} 平均每刻 <b>{now['mean']:.3f} 毫秒</b>，对比 α{version-1} {change(now['mean'],prev['mean'])}，对比同版串行 {change(now['mean'],serial['mean'])}。主线程和排序线程合计 CPU 对比串行 {change(now['combined_us'],serial['combined_us'])}。</p>
+    <p>下方每次显示一轮，三次独立进程轮换窗口位置。原版对照由三轮共用。</p>
+  </section>"""
+        src = src.replace('26,880 个计时刻','59,136 个计时刻（含原版）')
+        src = src.replace('<main>', '<main>\n  '+overview)
+        src = src.replace('1.35fr 1fr 1fr }','1.35fr 1fr 1fr 1fr }')
+        src = src.replace('  .controls label:first-child { grid-column:1/-1 }', '')
+        src = src.replace('    <label>测试场景', '''    <label>测量轮次<select id="round">
+      <option value="0">R0 · 首轮</option>
+      <option value="1">R1 · 第一次轮换</option>
+      <option value="2">R2 · 第二次轮换</option>
+    </select></label>
+    <label>测试场景''')
+        src = src.replace('const {current, old, control, values, windows, pairs} = /* INSERT_DATA */;',
+                          'const rounds = /* INSERT_DATA */;\nconst {current, old, control} = rounds[0];\n'
+                          'let {values,windows,pairs} = rounds[0];')
+        src = src.replace('function draw() {',
+                          "function draw() {\n  ({values,windows,pairs} = rounds[Number($('round').value)]);")
     src = src.replace('/* INSERT_DATA */', raw.replace('<', r'\u003c'))
     return src.replace('@VERSION@', str(version)).encode('utf-8')
 
@@ -112,7 +139,7 @@ if __name__ == '__main__':
     args = ap.parse_args()
     match = re.fullmatch(r'1\.1\.0-alpha\.'+RELEASE, args.folder.name)
     if not match:
-        ap.error('Expected a 1.1.0-alpha.5 through 1.1.0-alpha.14 measurement directory')
+        ap.error('Expected a 1.1.0-alpha.5 through 1.1.0-alpha.15 measurement directory')
     output = ROOT/'docs'/f'ParallelTick-{args.folder.name}-Performance.html'
     content = render(args.folder, int(match[1]))
     if args.check:

@@ -103,13 +103,62 @@ def specialized(d, version):
     return lines+['']
 
 
+def natural_and_sweep(d):
+    import json
+    rows = read(d/'piglins/summary.csv')
+    require([r['mode'] for r in rows]==['original','alpha14','alpha15','serial'], 'Piglin controls')
+    lines = ['## 猪灵自主 AI', '',
+             '同一区块的 40 只猪灵和 40 只猪灵蛮兵保留原版 AI 调度，移动速度设为零。'
+             '80 个盔甲架每五刻变更一次位置。每个观察者有 159 个候选。'
+             '四种模式共用一个 Forge 世界，每种各 800 个计时刻，分成四窗。'
+             '原版排序组在同一个注入点直接调用原版比较器。每窗前 60 刻逐项核对结果，计时阶段关闭额外对照。'
+             '连同预跑共核对 4,800 次。', '',
+             '| 路径 | 均值 ms | 中位 ms | P99 ms | 主线程 CPU μs | 感知 | 采用优化 | 后台采用 / 提交 |',
+             '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |']
+    for name,r in zip(('原版排序','Alpha 14','Alpha 15','Alpha 15 串行'),rows):
+        lines.append(f'| {name} | {float(r["mean_ms"]):.3f} | {float(r["p50_ms"]):.3f} | {float(r["p99_ms"]):.3f} | '
+                     f'{float(r["main_us"]):.1f} | {r["calls"]} | {r["applied"]} | {r["used"]} / {r["submitted"]} |')
+    import statistics
+    groups = ('sweep','sweep2','sweep3')
+    hosts = [json.loads((d/folder/'host.json').read_text()) for folder in groups]
+    require(hosts[0]==hosts[1]==hosts[2], 'Different CPU configurations')
+    env = hosts[0]
+    rows = [r for folder in groups for r in read(d/folder/'samples.csv')]
+    lines.extend(['','## 绑核排序实验','',
+                  f'系统报告 {env["model"]}，JVM 为 {env["java"]}。以下核数均为获准使用的逻辑 CPU 数。'
+                  '每批用 384 份独立的 512 候选距离表，分别测试小幅移动和方向翻转。'
+                  '每种配置用三个 JVM 分别计 16 批，合并 48 批。'
+                  '均值加速比按同掩码、同版串行总耗时除以分片总耗时计算。中位加速比是两个中位数之比。'
+                  'CPU 增量以同版串行为分母。单路复跑仍为串行。每批包含任务交接和等待，计时后核对所有下标。'
+                  '没有世界查询、实体写入或后台结果到期。游戏中主线程不会等待。','',
+                  '| 情形 | 逻辑 CPU | α14 串行均值 ms | α15 串行均值 ms | α15 分片均值 ms | 均值加速比 | 中位加速比 | α15 合计 CPU 增量 |',
+                  '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |'])
+    for scene,label in (('drift','小幅移动'),('turn','方向翻转')):
+        for n in sorted({int(r['cpus']) for r in rows}):
+            def metrics(mode):
+                data = [r for r in rows if r['scene']==scene and int(r['cpus'])==n and r['mode']==mode]
+                require(len(data)==48, 'Incomplete repeated CPU sweep')
+                times = [int(r['elapsed_ns'])/1e6 for r in data]
+                return (statistics.mean(times),statistics.median(times),
+                        sum(int(r['main_ns'])+int(r['workers_ns']) for r in data))
+            old,serial,pool = map(metrics,('a14serial','a15serial','a15pool'))
+            lines.append(f'| {label} | {n} | {old[0]:.3f} | {serial[0]:.3f} | {pool[0]:.3f} | '
+                         f'{serial[0]/pool[0]:.2f}× | {serial[1]/pool[1]:.2f}× | {change(pool[2],serial[2])} |')
+    return lines+['']
+
+
 def render(version):
     d = ROOT / 'docs' / 'measurements' / f'1.1.0-alpha.{version}'
     rows = read(d / 'paired/summary.csv')
     v = read(d / 'vanilla/summary.csv')
     pairs = read(d / 'paired/pairs.csv')
     old, new = f'α{version-1}', f'α{version}'
-    lines = [BEGIN, '', '## 七组游戏内对照', '',
+    lines = [BEGIN, '']
+    if version == 15:
+        lines.extend(natural_and_sweep(d))
+        lines.extend(['## 首轮 R0 的单独记录', '',
+                      '下面两张游戏内对照表和 R0 的 CPU 汇总均只包含首轮。三轮合计见本文上方。',''])
+    lines += ['## 七组游戏内对照', '',
         f'表内时间为每刻耗时中位数，单位为毫秒。变化率都以 {new} 默认配置为实验组，负值表示降低。'
         '原版使用单独的 Mojang 服务端进程。合计 CPU 指主线程和所有排序工作线程每刻消耗的 CPU 时间之和。', '']
 
@@ -167,7 +216,7 @@ def render(version):
 
 if __name__=='__main__':
     ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('version',type=int,choices=range(7,15))
+    ap.add_argument('version',type=int,choices=range(7,16))
     ap.add_argument('--check',action='store_true')
     args=ap.parse_args()
     path=ROOT / 'docs' / f'Alpha{args.version}.md'

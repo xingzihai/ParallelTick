@@ -12,7 +12,7 @@ from verify import FIELDS, check_snapshot, normalize, require, stats, write
 # Every mode occurs twice in each position. No adjacent modes are identical.
 ORDERS = ('ABC', 'BCA', 'CAB', 'ACB', 'CBA', 'BAC')
 N, WARM = 128, 32
-RELEASE = r'([5-9]|1[0-4])'
+RELEASE = r'([5-9]|1[0-5])'
 CONTROL = """
     private static boolean previous;
 
@@ -81,7 +81,7 @@ def previous(version):
 def adapt(base, rotation=0):
     prop = (base/'gradle.properties').read_text()
     version = re.findall(r'^modVersion=1\.1\.0-alpha\.'+RELEASE+'$',prop,re.M)
-    require(len(version)==1,'Expected Alpha 5 through 14')
+    require(len(version)==1,'Expected Alpha 5 through 15')
     v = int(version[0])
     src = base/'forge-1.20.1/src'
     main = src/'main/java/dev/paralleltick/forge'
@@ -161,9 +161,13 @@ def checks(mode, scene, before, after, threads, pool, extra, where):
     require(counters['parallelUsed']<=counters['submitted']<=64*counters['batches'],where+' dispatch counts')
     for k in ('direct','parallel'):
         require(counters[k+'Repairs']<=counters[k if k=='direct' else 'parallelUsed'],where+' repair count')
-    if 'sharedFrames' in before or 'sharedFrames' in after or mode in ('alpha11','alpha12','alpha13','alpha14'):
+    if 'sharedFrames' in before or 'sharedFrames' in after or mode in ('alpha11','alpha12','alpha13','alpha14','alpha15'):
         shared = int(after['sharedFrames']) - int(before['sharedFrames'])
         require(0 <= shared <= counters['batches'],where+' invalid shared frames')
+    if mode=='alpha15' or 'partitionRanks' in before or 'partitionRanks' in after:
+        ranked = int(after['partitionRanks']) - int(before['partitionRanks'])
+        require(0 <= ranked <= counters['direct']-counters['directRepairs'],where+' invalid partition count')
+        require(before['netherOrders']==after['netherOrders']=='0',where+' unexpected nether sensor')
     if scene=='villagers':
         require(counters['bypass']>0 and not counters['applied'],where+' sparse path')
     else:

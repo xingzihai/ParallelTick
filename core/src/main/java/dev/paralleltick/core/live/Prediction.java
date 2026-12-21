@@ -29,7 +29,9 @@ public final class Prediction {
     public static final class Workspace {
         private final short[] buffer = new short[LIMIT];
         private final boolean[] seen = new boolean[LIMIT];
-        private long repairs;
+        private final int[] offsets = new int[LIMIT + 1];
+        private long partitions, repairs;
+        public long partitions() { return partitions; }
         public long repairs() { return repairs; }
 
         public Prediction rank(double[] keys, int n) { return rank(keys, n, null); }
@@ -70,6 +72,10 @@ public final class Prediction {
                 repairs++;
                 return new Prediction(result, seen);
             }
+            if (n >= 128 && distribute(keys, n, result)) {
+                partitions++;
+                return new Prediction(result, seen);
+            }
             // Always restart failed repairs from raw indices. Sort small runs
             // by insertion before merging, avoiding three full passes over singleton runs.
             final int run = 8;
@@ -107,6 +113,49 @@ public final class Prediction {
                 dest = swap;
             }
             return new Prediction(result, seen);
+        }
+
+        /**
+         * Stable monotone partition for squared distances. Rounding may put distinct
+         * distances in one bin but can never reverse the order of two bins. Resolve
+         * every bin using full Double.compare, including signed zero. The source
+         * index is the implicit tie breaker because we scatter in input order.
+         * Scratch stays with this workspace. Skewed bins have a global move cap.
+         */
+        private boolean distribute(double[] keys, int n, short[] result) {
+            double max = 0.0;
+            for (int i = 0; i < n; i++) {
+                double d = keys[i];
+                if (!(d >= 0.0)) return false; // negative keys and NaNs
+                if (d > max) max = d;
+            }
+            double scale = (n - 1) / max;
+            if (!(scale > 0.0) || !Double.isFinite(scale)) return false;
+            Arrays.fill(offsets, 0, n + 1, 0);
+            for (int i = 0; i < n; i++) {
+                int bin = Math.min(n - 1, (int) (keys[i] * scale));
+                buffer[i] = (short) bin;
+                offsets[bin + 1]++;
+            }
+            for (int i = 1; i < n; i++) offsets[i] += offsets[i - 1];
+            for (int i = 0; i < n; i++) result[offsets[buffer[i]]++] = (short) i;
+            int budget = n * 2;
+            int start = 0;
+            for (int bin = 0; bin < n; bin++) {
+                int end = offsets[bin];
+                for (int i = start + 1; i < end; i++) {
+                    int j = i;
+                    short next = result[i];
+                    while (j > start && Double.compare(keys[result[j - 1]], keys[next]) > 0) {
+                        if (--budget < 0) return false;
+                        result[j] = result[j - 1];
+                        j--;
+                    }
+                    result[j] = next;
+                }
+                start = end;
+            }
+            return true;
         }
 
         // Bounded insertion from a previous order, with the CURRENT raw index as tie-breaker.

@@ -79,3 +79,31 @@ python3 -B scripts/balanced.py --data /path/to/results/1.1.0-alpha.14
 ```
 
 在 18 个窗口内，所有六种排列各出现一次，每个三窗口小组都包含全部三种模式。各进程保持预热顺序不变，仅循环改变计时窗口对应的模式。逐一核对每个场景、每个窗口的分配，要求三个进程中上版、本版、串行各出现一次。每组保留全部 16,128 个计时刻。若复测时只跑首轮，周期性慢刻会落在固定窗口，需在解释均值时说明。
+
+## Alpha 15 的补充测量
+
+沿用七场景、三进程的窗口位置轮换。重新运行一份官方原版对照。每个 Forge 进程都内置冻结的 Alpha 14 排序源码、本版默认和本版串行。分组汇总见 [Alpha 15](../docs/Alpha15.md)。原版与 Forge 的进程不同。跨版本判断优先使用同一进程里的旧版和新版。只复核已归档数据可运行以下命令。
+
+```sh
+d=docs/measurements/1.1.0-alpha.15
+python3 -B scripts/balanced.py --version 15 --check
+python3 -B scripts/piglin.py "$d/piglins" --check
+for trial in sweep sweep2 sweep3; do
+    python3 -B scripts/core-sweep.py "$d/$trial" --check
+done
+```
+
+### 猪灵自主 AI
+
+在同一 Forge 世界放置 40 只猪灵、40 只猪灵蛮兵和 80 个盔甲架。观察者保留 AI，移动速度为零，免疫僵尸化。每五刻改变盔甲架位置，感知由游戏触发。测量四种路径，分别为直接调用原版比较器、Alpha 14、Alpha 15、Alpha 15 串行。四组共用测试重定向，各预跑一窗，再按 ABDC、BCAD、CDBA、DACB 交错。每窗先用 60 刻校验每次候选身份和顺序，再测 200 刻。跨窗口保留 AI 内部状态，感知初始相位和世界活动仍可能波动。排序正确性比较在预热期间执行。计时期间检查观察者存活、调用数量、主线程和工作线程计数。测试类仅复制到隔离目录。
+
+```sh
+python3 -B scripts/piglin.py /path/to/new-piglin-run --offline
+python3 -B scripts/piglin.py /path/to/new-piglin-run --create /path/to/new-piglin-data
+```
+
+### Linux CPU 绑定
+
+执行 `python3 -B scripts/core-sweep.py /path/to/new-sweep`。需要 JDK 17、Linux、taskset 和 /proc。按当前允许的逻辑 CPU 编号升序使用 1、2、4、6、8、10 路，也包含不足十路时的最大可用数量。若要选择特定物理核，先从宿主机拓扑核实同核线程，再用 taskset 将整个脚本限制到选定的 CPU。Java 在启动时核对实际掩码。绑定不能排除虚拟机超售、频率变化和邻居负载。
+
+复测脚本串行执行三轮，分别留在 sweep、sweep2、sweep3。每档独立 JVM，固定 192 MiB 堆、Serial GC 和同步编译。每批 384 个查询，每个 512 个候选。小幅移动用增量修复，方向翻转用上次全排后的入口。距离和上次排列在计时前生成。每个场景 12 轮预热，16 轮正式样本，轮换两个版本各自串行与并行的四种顺序。并行组由调用方负责一片，其余每条通道一片。整批耗时包含交接和等待，线程 CPU 合计包含主线程与工作线程执行体，不含进程其他线程。计时后逐下标核对 JDK 稳定排序。speedup 为同掩码同版串行总耗时除以本组总耗时。cpu_ratio 为相应 CPU 总耗时比。单路的两个入口均为串行，用作波动参照。实际游戏不等待整批返回。

@@ -31,6 +31,9 @@ python3 -B scripts/paired.py "$out/paired" "${@:3}"
 python3 -B scripts/paired.py "$out/paired" --create "$archive/paired"
 bash scripts/rotate.sh "$out/rotations" "$archive" "${@:3}"
 python3 -B scripts/balanced.py --data "$archive" | tee "$archive/Comparison.md"
+python3 -B scripts/piglin.py "$out/piglins" "${@:3}"
+python3 -B scripts/piglin.py "$out/piglins" --create "$archive/piglins"
+python3 -B scripts/piglin.py "$archive/piglins" --check
 mkdir -p "$archive/overlap"
 bash scripts/overlap-bench.sh "$archive/overlap/samples.csv" > "$archive/overlap/summary.csv"
 python3 -B scripts/check-overlap.py "$archive/overlap"
@@ -44,6 +47,12 @@ mkdir -p "$archive/terrain"
 bash scripts/terrain-bench.sh "$archive/terrain/samples.csv" > "$archive/terrain/summary.csv"
 python3 -B scripts/check-terrain.py "$archive/terrain"
 bash scripts/budget-matrix.sh > "$archive/budget.csv"
+if [[ $(uname -s) == Linux ]] && command -v taskset >/dev/null; then
+    for trial in sweep sweep2 sweep3; do
+        python3 -B scripts/core-sweep.py "$archive/$trial"
+        python3 -B scripts/core-sweep.py "$archive/$trial" --check
+    done
+fi
 for mode in qa off detailed;do
     extra=()
     if [[ $mode == off ]];then extra+=(-PdisableLive); fi
@@ -68,5 +77,6 @@ for mode in qa off detailed;do
     for kind in ORDER BOXES ROUTES DIRECT;do
         grep -q "^PT_BUDGET_${kind} live=$dispatch .*mismatches=0" "$out/$mode.log"
     done
-    grep -q "All 17 required tests passed" "$out/$mode.log"
+    grep -q "^PT_NETHER live=$dispatch checks=320 .*replaced=1 mismatches=0" "$out/$mode.log"
+    grep -q "All 18 required tests passed" "$out/$mode.log"
 done
