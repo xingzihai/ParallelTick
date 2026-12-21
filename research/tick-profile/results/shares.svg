@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 700" width="1080" height="700">
+<title>Minecraft 1.20.1 单区块实测</title>
+<rect width="1080" height="700" fill="#FAFBFD"/>
+<g font-family="Inter, Noto Sans CJK SC, Microsoft YaHei, sans-serif">
+<text x="40" y="51" font-size="30" font-weight="700" text-anchor="start" fill="#182A40">同一个区块，时间花在哪里？</text>
+<text x="1040" y="49" font-size="19" font-weight="700" text-anchor="end" fill="#096466">ParallelTick   /   R1</text>
+<text x="40" y="86" font-size="17" font-weight="400" text-anchor="start" fill="#405874">原版 1.20.1 GameTest    ·    每条为 180 刻实测总时间的分布    ·    上行为正序，下行为逆序</text>
+<rect x="40.000" y="114" width="16.000" height="16" fill="#096466"/>
+<text x="64" y="129" font-size="16" font-weight="400" text-anchor="start" fill="#182A40">推挤查询</text>
+<rect x="194.000" y="114" width="16.000" height="16" fill="#4BAFA2"/>
+<text x="218" y="129" font-size="16" font-weight="400" text-anchor="start" fill="#182A40">推挤其余逻辑</text>
+<rect x="385.000" y="114" width="16.000" height="16" fill="#2154A8"/>
+<text x="409" y="129" font-size="16" font-weight="400" text-anchor="start" fill="#182A40">其他实体查询</text>
+<rect x="580.000" y="114" width="16.000" height="16" fill="#7A58A3"/>
+<text x="604" y="129" font-size="16" font-weight="400" text-anchor="start" fill="#182A40">AI 与寻路</text>
+<rect x="750.000" y="114" width="16.000" height="16" fill="#D78922"/>
+<text x="774" y="129" font-size="16" font-weight="400" text-anchor="start" fill="#182A40">移动</text>
+<rect x="884.000" y="114" width="16.000" height="16" fill="#DCE3EB"/>
+<text x="908" y="129" font-size="16" font-weight="400" text-anchor="start" fill="#182A40">其余时间</text>
+<rect x="235.000" y="179" width="1.000" height="461" fill="#DAE1EA"/>
+<text x="235.0" y="169" font-size="14" font-weight="400" text-anchor="middle" fill="#576C81">0%</text>
+<rect x="402.500" y="179" width="1.000" height="461" fill="#DAE1EA"/>
+<text x="402.5" y="169" font-size="14" font-weight="400" text-anchor="middle" fill="#576C81">25%</text>
+<rect x="570.000" y="179" width="1.000" height="461" fill="#DAE1EA"/>
+<text x="570.0" y="169" font-size="14" font-weight="400" text-anchor="middle" fill="#576C81">50%</text>
+<rect x="737.500" y="179" width="1.000" height="461" fill="#DAE1EA"/>
+<text x="737.5" y="169" font-size="14" font-weight="400" text-anchor="middle" fill="#576C81">75%</text>
+<rect x="905.000" y="179" width="1.000" height="461" fill="#DAE1EA"/>
+<text x="905.0" y="169" font-size="14" font-weight="400" text-anchor="middle" fill="#576C81">100%</text>
+<text x="1040" y="169" font-size="15" font-weight="400" text-anchor="end" fill="#182A40">推挤合计</text>
+<text x="40" y="221" font-size="18" font-weight="600" text-anchor="start" fill="#182A40">分散猪群 · 64</text>
+<rect x="235.000" y="191" width="56.193" height="21" fill="#096466"/>
+<rect x="291.193" y="191" width="15.631" height="21" fill="#4BAFA2"/>
+<rect x="306.824" y="191" width="0.000" height="21" fill="#2154A8"/>
+<rect x="306.824" y="191" width="0.000" height="21" fill="#7A58A3"/>
+<rect x="306.824" y="191" width="0.000" height="21" fill="#D78922"/>
+<rect x="306.824" y="191" width="598.176" height="21" fill="#DCE3EB"/>
+<text x="1040" y="208" font-size="17" font-weight="600" text-anchor="end" fill="#096466">10.7%</text>
+<rect x="235.000" y="217" width="66.652" height="21" fill="#096466"/>
+<rect x="301.652" y="217" width="9.005" height="21" fill="#4BAFA2"/>
+<rect x="310.656" y="217" width="0.000" height="21" fill="#2154A8"/>
+<rect x="310.656" y="217" width="0.000" height="21" fill="#7A58A3"/>
+<rect x="310.656" y="217" width="0.000" height="21" fill="#D78922"/>
+<rect x="310.656" y="217" width="594.344" height="21" fill="#DCE3EB"/>
+<text x="1040" y="234" font-size="17" font-weight="600" text-anchor="end" fill="#096466">11.3%</text>
+<text x="40" y="299" font-size="18" font-weight="600" text-anchor="start" fill="#182A40">同点猪群 · 256</text>
+<rect x="235.000" y="269" width="359.261" height="21" fill="#096466"/>
+<rect x="594.261" y="269" width="186.300" height="21" fill="#4BAFA2"/>
+<rect x="780.561" y="269" width="0.000" height="21" fill="#2154A8"/>
+<rect x="780.561" y="269" width="0.000" height="21" fill="#7A58A3"/>
+<rect x="780.561" y="269" width="0.000" height="21" fill="#D78922"/>
+<rect x="780.561" y="269" width="124.439" height="21" fill="#DCE3EB"/>
+<text x="1040" y="286" font-size="17" font-weight="600" text-anchor="end" fill="#096466">81.4%</text>
+<rect x="235.000" y="295" width="380.654" height="21" fill="#096466"/>
+<rect x="615.654" y="295" width="191.647" height="21" fill="#4BAFA2"/>
+<rect x="807.301" y="295" width="0.000" height="21" fill="#2154A8"/>
+<rect x="807.301" y="295" width="0.000" height="21" fill="#7A58A3"/>
+<rect x="807.301" y="295" width="0.000" height="21" fill="#D78922"/>
+<rect x="807.301" y="295" width="97.699" height="21" fill="#DCE3EB"/>
+<text x="1040" y="312" font-size="17" font-weight="600" text-anchor="end" fill="#096466">85.4%</text>
+<text x="40" y="377" font-size="18" font-weight="600" text-anchor="start" fill="#182A40">同点猪群 · 512</text>
+<rect x="235.000" y="347" width="389.458" height="21" fill="#096466"/>
+<rect x="624.458" y="347" width="225.629" height="21" fill="#4BAFA2"/>
+<rect x="850.087" y="347" width="0.000" height="21" fill="#2154A8"/>
+<rect x="850.087" y="347" width="0.000" height="21" fill="#7A58A3"/>
+<rect x="850.087" y="347" width="0.000" height="21" fill="#D78922"/>
+<rect x="850.087" y="347" width="54.913" height="21" fill="#DCE3EB"/>
+<text x="1040" y="364" font-size="17" font-weight="600" text-anchor="end" fill="#096466">91.8%</text>
+<rect x="235.000" y="373" width="390.134" height="21" fill="#096466"/>
+<rect x="625.134" y="373" width="209.114" height="21" fill="#4BAFA2"/>
+<rect x="834.248" y="373" width="0.000" height="21" fill="#2154A8"/>
+<rect x="834.248" y="373" width="0.000" height="21" fill="#7A58A3"/>
+<rect x="834.248" y="373" width="0.000" height="21" fill="#D78922"/>
+<rect x="834.248" y="373" width="70.752" height="21" fill="#DCE3EB"/>
+<text x="1040" y="390" font-size="17" font-weight="600" text-anchor="end" fill="#096466">89.4%</text>
+<text x="40" y="455" font-size="18" font-weight="600" text-anchor="start" fill="#182A40">活动猪群 · 256</text>
+<rect x="235.000" y="425" width="91.931" height="21" fill="#096466"/>
+<rect x="326.931" y="425" width="14.847" height="21" fill="#4BAFA2"/>
+<rect x="341.778" y="425" width="92.460" height="21" fill="#2154A8"/>
+<rect x="434.238" y="425" width="63.315" height="21" fill="#7A58A3"/>
+<rect x="497.553" y="425" width="251.176" height="21" fill="#D78922"/>
+<rect x="748.729" y="425" width="156.271" height="21" fill="#DCE3EB"/>
+<text x="1040" y="442" font-size="17" font-weight="600" text-anchor="end" fill="#096466">15.9%</text>
+<rect x="235.000" y="451" width="94.182" height="21" fill="#096466"/>
+<rect x="329.182" y="451" width="15.611" height="21" fill="#4BAFA2"/>
+<rect x="344.793" y="451" width="100.734" height="21" fill="#2154A8"/>
+<rect x="445.527" y="451" width="64.809" height="21" fill="#7A58A3"/>
+<rect x="510.336" y="451" width="231.043" height="21" fill="#D78922"/>
+<rect x="741.379" y="451" width="163.621" height="21" fill="#DCE3EB"/>
+<text x="1040" y="468" font-size="17" font-weight="600" text-anchor="end" fill="#096466">16.4%</text>
+<text x="40" y="533" font-size="18" font-weight="600" text-anchor="start" fill="#182A40">活动村民 · 96</text>
+<rect x="235.000" y="503" width="14.043" height="21" fill="#096466"/>
+<rect x="249.043" y="503" width="1.333" height="21" fill="#4BAFA2"/>
+<rect x="250.377" y="503" width="27.028" height="21" fill="#2154A8"/>
+<rect x="277.404" y="503" width="433.892" height="21" fill="#7A58A3"/>
+<rect x="711.296" y="503" width="71.677" height="21" fill="#D78922"/>
+<rect x="782.973" y="503" width="122.027" height="21" fill="#DCE3EB"/>
+<text x="1040" y="520" font-size="17" font-weight="600" text-anchor="end" fill="#096466">2.3%</text>
+<rect x="235.000" y="529" width="13.594" height="21" fill="#096466"/>
+<rect x="248.594" y="529" width="1.447" height="21" fill="#4BAFA2"/>
+<rect x="250.042" y="529" width="26.110" height="21" fill="#2154A8"/>
+<rect x="276.151" y="529" width="429.061" height="21" fill="#7A58A3"/>
+<rect x="705.213" y="529" width="75.007" height="21" fill="#D78922"/>
+<rect x="780.219" y="529" width="124.781" height="21" fill="#DCE3EB"/>
+<text x="1040" y="546" font-size="17" font-weight="600" text-anchor="end" fill="#096466">2.2%</text>
+<text x="40" y="611" font-size="18" font-weight="600" text-anchor="start" fill="#182A40">同点村民 · 192</text>
+<rect x="235.000" y="581" width="124.566" height="21" fill="#096466"/>
+<rect x="359.566" y="581" width="61.412" height="21" fill="#4BAFA2"/>
+<rect x="420.979" y="581" width="41.922" height="21" fill="#2154A8"/>
+<rect x="462.900" y="581" width="348.641" height="21" fill="#7A58A3"/>
+<rect x="811.542" y="581" width="19.162" height="21" fill="#D78922"/>
+<rect x="830.704" y="581" width="74.296" height="21" fill="#DCE3EB"/>
+<text x="1040" y="598" font-size="17" font-weight="600" text-anchor="end" fill="#096466">27.8%</text>
+<rect x="235.000" y="607" width="124.747" height="21" fill="#096466"/>
+<rect x="359.747" y="607" width="63.978" height="21" fill="#4BAFA2"/>
+<rect x="423.726" y="607" width="41.929" height="21" fill="#2154A8"/>
+<rect x="465.654" y="607" width="345.767" height="21" fill="#7A58A3"/>
+<rect x="811.421" y="607" width="17.139" height="21" fill="#D78922"/>
+<rect x="828.560" y="607" width="76.440" height="21" fill="#DCE3EB"/>
+<text x="1040" y="624" font-size="17" font-weight="600" text-anchor="end" fill="#096466">28.2%</text>
+<text x="40" y="674" font-size="16" font-weight="400" text-anchor="start" fill="#465D74">各项按最内层计时，互不重复。图中包含计时探针开销，推挤合计包括查询及其余逻辑。</text>
+</g></svg>

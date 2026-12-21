@@ -1,0 +1,15 @@
+scene,run,timing_ratio,audit_ratio,sample_ratio
+empty,forward,0.8335,0.5255,0.8882
+empty,reverse,1.0616,1.0263,1.0458
+grid64,forward,0.7192,0.8013,0.7559
+grid64,reverse,1.0607,1.1168,1.2075
+pile256,forward,0.7517,0.8942,0.8245
+pile256,reverse,1.0004,1.1315,1.0665
+pile512,forward,1.0577,1.1938,1.2469
+pile512,reverse,1.1315,1.1554,1.0238
+pen256,forward,0.9891,1.3062,1.2132
+pen256,reverse,0.9828,1.2858,1.1113
+village96,forward,1.0477,1.0503,1.3341
+village96,reverse,1.0587,1.27,1.0387
+brain192,forward,1.0024,1.4769,1.1702
+brain192,reverse,0.9559,1.098,0.9877
