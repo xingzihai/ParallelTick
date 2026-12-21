@@ -48,6 +48,7 @@ minecraft {
         gameTestServer {
             if (providers.gradleProperty('disableSense').isPresent()) property 'paralleltick.disableSense', 'true'
             if (providers.gradleProperty('disableSpatial').isPresent()) property 'paralleltick.disableSpatial', 'true'
+            if (providers.gradleProperty('disableBrain').isPresent()) property 'paralleltick.disableBrain', 'true'
             if (providers.gradleProperty('costSampling').isPresent()) property 'paralleltick.costSampling', 'true'
             if (testVeto) property 'paralleltick.testVeto', 'true'
             if (variant) property 'paralleltick.benchmarkVariant', variant

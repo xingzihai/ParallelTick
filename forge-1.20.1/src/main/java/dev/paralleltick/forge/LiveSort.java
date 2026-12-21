@@ -152,6 +152,20 @@ public final class LiveSort {
         return s == null ? null : s.sections;
     }
 
+    private long brainBuilds, brainHits;
+
+    public static boolean trackBrain(ServerLevel level, LivingEntity mob, boolean build) {
+        LiveSort s = LOCAL.get();
+        if (s == null || !s.enabled() || level.getClass() != ServerLevel.class
+                || level.getServer() != s.server || mob.level() != level || mob.isRemoved()) return false;
+        Class<?> c = mob.getClass();
+        if (c != net.minecraft.world.entity.npc.Villager.class
+                && c != net.minecraft.world.entity.monster.piglin.Piglin.class
+                && c != net.minecraft.world.entity.monster.piglin.PiglinBrute.class) return false;
+        if (build) s.brainBuilds++; else s.brainHits++;
+        return true;
+    }
+
     private Workload workload;
     private String lastWorkload = "workload=idle";
 
@@ -261,6 +275,7 @@ public final class LiveSort {
                 + " batches=" + s.batches + " late=" + s.late + " invalid=" + s.invalid
                 + " sharedFrames=" + s.sharedFrames + " netherOrders=" + s.netherOrders
                 + " partitionRanks=" + s.work.partitions() + " cartQueries=" + s.cartQueries + s.sense.stats() + s.sections.stats()
+                + " brainBuilds=" + s.brainBuilds + " brainHits=" + s.brainHits
                 + " sizedQueries=" + s.sizedQueries + " changedSizes=" + s.changedSizes + " stalePauses=" + s.stalePauses
                 + " cooldowns=" + s.cooldowns + " maxContributors=" + s.maxContributors
                 + " completed=" + (s.pool == null ? 0 : s.pool.completed())

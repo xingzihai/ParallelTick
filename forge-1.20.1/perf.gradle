@@ -26,9 +26,12 @@ def verifyJar = tasks.register('verifyReleaseJar') {
                     jar.getJarEntry(mixins.plugin.replace('.', '/') + '.class') == null)
                 throw new GradleException('Missing startup gate')
             def mappings = parse(mixins.refmap).mappings
-            def expected = ['LivePushMixin','LiveSectionMixin','LivePoiMixin','LoadedSections','BrainMixin','MotionMixin','StorageMixin','LevelTickMixin','MobMixin','LivingMixin','PathMixin','SensorMixin',
+            def expected = ['LiveBrainMixin','LivePushMixin','LiveSectionMixin','LivePoiMixin','LoadedSections','BrainMixin','MotionMixin','StorageMixin','LevelTickMixin','MobMixin','LivingMixin','PathMixin','SensorMixin',
                             'LiveSensorMixin','LiveCartMixin','LiveVitalsMixin']
             if (mixins.mixins != expected) throw new GradleException('Unexpected injection list')
+            def brain = mappings[mixins.package.replace('.', '/') + '/LiveBrainMixin']
+            if (brain?.get('availableBehaviorsByPriority') != 'f_21845_:Ljava/util/Map;')
+                throw new GradleException('Missing production Brain behavior table accessor')
             def sensor = mappings[mixins.package.replace('.', '/') + '/LiveSensorMixin']
             def vitals = mappings[mixins.package.replace('.', '/') + '/LiveVitalsMixin']
             if (!sensor?.values()?.any { it.contains('ServerLevel;m_6443_(') } ||

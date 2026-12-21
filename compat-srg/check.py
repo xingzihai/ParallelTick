@@ -10,7 +10,7 @@ markers = re.findall(r"\bPT_[A-Z]+ [^\n\r]+", text)
 overlay = case in ("active", "off")
 base = case == "baseline"
 group = case in ("pack", "baseline", "previous")
-count = 5 if overlay else 3 if base else 6
+count = 6 if overlay else 3 if base else 6
 
 
 def require(ok, note):
@@ -25,13 +25,14 @@ def one(key):
 
 
 require(text.count(f"All {count} required tests passed") == 1, "test count")
+require("Mixin apply failed paralleltick." not in text, "ParallelTick mixin failure")
 require(not re.search(r"Failed to start the minecraft server|GAME TESTS FAILED|[1-9]\d* required tests? failed", text), "process completion")
 require(one("PT_TRACE") == "PT_TRACE ticks=100 count=64 move=30 replace=60 overlap=80 orderHash=526cf3e05aaa1785", "candidate trace")
 require(one("PT_REDSTONE") == "PT_REDSTONE ticks=40 hopper=0 barrel=4 transferTicks=9,17,25,37 pistonExtendedAt8=true pistonRetractedAt16=true", "redstone")
 if overlay:
     enabled = str(case == "active").lower()
     require(one("PT_SECTIONS")=="PT_SECTIONS checks=14739 wide=true mismatches=0","section traversal")
-    for key in ("PT_PUSH","PT_POI"):
+    for key in ("PT_PUSH","PT_POI","PT_BRAIN"):
         require("live="+enabled+" " in one(key) and one(key).endswith("mismatches=0"),key)
 if not base:
     status = one("PT_LABSTATUS")

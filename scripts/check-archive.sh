@@ -175,3 +175,4 @@ python3 -B scripts/delivery.py --check
 sha256sum -c "artifacts/$current/SHA256SUMS"
 python3 -B scripts/verify-release.py 1.1.1
 python3 -B scripts/verify-release.py 1.2.0
+python3 -B scripts/verify-release.py 1.3.0

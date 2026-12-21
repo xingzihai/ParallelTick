@@ -9,7 +9,7 @@
 ```bash
 ./gradlew clean build
 ./gradlew -PgameTests :forge-1.20.1:runGameTestServer
-bash compat-srg/verify.sh forge-1.20.1/build/libs/paralleltick-forge-1.20.1-1.1.0.jar \
+bash compat-srg/verify.sh forge-1.20.1/build/libs/paralleltick-forge-1.20.1-1.3.0.jar \
     /path/to/local/mods results/srg01 \
     active pack off deep separate baseline create twilightforest modernfix ferritecore
 ```
@@ -31,7 +31,7 @@ bash compat-srg/verify.sh forge-1.20.1/build/libs/paralleltick-forge-1.20.1-1.1.
 | pack | 四种第三方模组、ptlab 和当前成品 | 验证组合加载、实时排序关闭及回退行为 |
 | create、twilightforest、modernfix、ferritecore | 各自单装、ptlab 和当前成品 | 验证单个模组及其依赖下的加载与回退 |
 
-- `active` 和 `off` 需要保留恰好三项模组清单。测试程序复制待测 JAR，向副本中追加两个测试类、两个内部类和测试房间，逐条核对所有原有条目内容完全一致。运行中的测试副本与成品文件哈希不同。其他包含 ParallelTick 的场景使用原封不动的 JAR。
+- `active` 和 `off` 需要保留恰好三项模组清单。测试程序复制待测 JAR，向副本中追加测试类及其内部类和测试房间，逐条核对所有原有条目内容完全一致。运行中的测试副本与成品文件哈希不同。其他包含 ParallelTick 的场景使用原封不动的 JAR。
 - `ptlab` 本身会触发未验证模组保护。因此装有第三方模组的用例只检验回退路径的行为及模拟交互，不能推出这些模组下已启用多核优化。配置中的第三方模组均未修改。未切换模组版本，未覆盖全部配方、机械结构、维度交互或自定义 AI。
 - 固定测试场景有一名村民和 64 个盔甲架。第 30 刻移动候选，第 60 刻删除并替换候选，第 80 刻将所有候选重叠。每刻读取感知记忆并按实体身份与稳定顺序逐一核验。100 刻的顺序摘要仅用于跨运行检索，完整比较在游戏内进行。每个场景还检查 40 刻漏斗转移和活塞状态。
 - 在暮色森林条件下，额外验证鹿推进 20 刻且被村民感知。机械动力条件下，在第 20 刻读取创造马达和相邻传动轴，随后移除动力并于第 40 刻核对停转。
@@ -55,3 +55,7 @@ bash compat-srg/verify.sh forge-1.20.1/build/libs/paralleltick-forge-1.20.1-1.1.
 ## 1.2.0 的空间查询
 
 `active` 与 `off` 各有五项测试。向测试副本追加区段遍历、推挤与兴趣点查询的测试类。逐条比对原有 JAR 内容。独立测试模组和不装 ParallelTick 的对照会剔除这三项新增测试，仍使用原有的组合检查。发布记录覆盖启用、关闭、深度采样和四模组组合四组。测试世界关闭 Forge 自动版本检查，游戏实例不受影响。
+
+## 1.3.0 的行为遍历
+
+`active` 与 `off` 在原有五项基础上都增加一项。给村民增加、移除和复制行为配置，反复切换运行状态。将每次调用的对象身份、顺序和重复次数与原版 `getRunningBehaviors` 逐项对照。独立模组场景仍使用未改动的成品。这里的 `off` 通过 JVM 关闭全部实时优化，常规开发环境另测仅关闭行为优化的情况。历史版本的复现请使用相应版本的测试目录。

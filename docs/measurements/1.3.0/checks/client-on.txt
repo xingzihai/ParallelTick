@@ -1,0 +1,11 @@
+PTCLIENT null-ready
+PTCLIENT creating version=1.3.0
+PTCLIENT ready
+PTCLIENT paused frames=30 stable=true
+PTCLIENT easy=279 checks=3072 submitted=0
+PTCLIENT dense=279 checks=6144 adopted=2271 contributors=2 faults=0
+ParallelTick | done frames=600/600 gaps=1 fps=29.1 avg=34.315ms p50=33.217ms p95=41.283ms p99=78.291ms max=127.132ms budget=normal
+PTCLIENT sensors=64 verified=505 yielding=0 live=true reason=verified applied=6649 submitted=2505 fallback=0 rejected=6130 throttled=0 bypass=0 faults=0 backgroundLanes=0 workerLimit=2 orderThreads=2 reused=494 direct=3884 parallelUsed=2271 directRepairs=2698 parallelRepairs=0 fullChanges=3432 localOnly=536 smallGroups=128 batches=114 late=234 invalid=0 sharedFrames=114 netherOrders=0 partitionRanks=1185 cartQueries=97600 senseQueries=6649 senseHits=1642496 senseReads=104000 senseOther=0 pushDirect=8149 pushWide=0 poiEmpty=0 poiOriginal=0 brainBuilds=0 brainHits=0 sizedQueries=6647 changedSizes=0 stalePauses=0 cooldowns=4 maxContributors=2 completed=2272 policyWaves=114 policyFullUsed=2271 localLeads=73 policySkip=12 policyProbe=4 policyBackoff=4 policyResume=4 policySamples=15 policyDispatchNs=5128463 policyRankNs=299647 costSampling=false costSamples=0 waveSamples=0 keysNs=0 verifyNs=0 rankSamples=0 rankNs=0 retrySamples=0 retryNs=0 snapshotNs=0 submitNs=0 laneSamples=0 queueNs=0 workSamples=0 workNs=0 adoptedSamples=0 adoptedNs=0 budgetOrder=114 budgetBoxes=0 budgetRoutes=0 budgetLanes=228 budgetLight=0 budgetPressure=0 budgetYield=0 budgetLimit=0 budgetReserve=0 budgetScale=0 budgetCaution=0 budgetDiscard=0 budgetBackoff=0 budgetProbe=0 policy=adaptive
+ParallelTick L4 session closed
+All dimensions are saved
+PTCLIENT done

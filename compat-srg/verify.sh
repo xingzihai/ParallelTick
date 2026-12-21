@@ -51,7 +51,7 @@ END
 echo '{"pack":{"description":"Private compatibility tests","pack_format":15}}' >assay/classes/pack.mcmeta
 cp=$(paste -sd: "$cpfile")
 javac -proc:none --release 17 -cp "$cp:$jarfile" -d assay/classes "$src/SessionGameTest.java" \
-      "$src/SpatialGameTest.java" "$src/BudgetChecks.java" "$src/RedstoneGameTest.java" "$suite"/src/{LiveLab,Compat,LimitGenerated}.java
+      "$src/BrainPlanGameTest.java" "$src/SpatialGameTest.java" "$src/BudgetChecks.java" "$src/RedstoneGameTest.java" "$suite"/src/{LiveLab,Compat,LimitGenerated}.java
 java -cp "$cp" "$suite/src/FixTestNames.java"
 jar --create --file assay/test-named.jar -C assay/classes .
 java -Xmx512m -jar "$fart" --input assay/test-named.jar --output assay/ptlab.jar \

@@ -60,6 +60,8 @@ public final class SensorBenchmark {
             wanted += 4;
             if (!System.getProperty("paralleltick.benchmarkVersion").startsWith("1.1.")) {
                 checkHook(test, net.minecraft.world.entity.LivingEntity.class, "pushQuery");
+                if (System.getProperty("paralleltick.benchmarkVersion").equals("1.3.0"))
+                    checkHook(test, net.minecraft.world.entity.ai.Brain.class, "running");
                 checkHook(test, net.minecraft.world.level.entity.EntitySectionStorage.class, "visit");
                 checkHook(test, net.minecraft.world.entity.ai.village.poi.PoiManager.class, "columns");
                 wanted++;

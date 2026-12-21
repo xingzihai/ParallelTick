@@ -44,6 +44,7 @@ if [[ -n ${PT_GLFW:-} || -n ${PT_OSMESA:-} ]]; then
     export LD_LIBRARY_PATH="$(dirname "$PT_OSMESA"):$(dirname "$PT_GLFW")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     export LP_NUM_THREADS=2 LIBGL_ALWAYS_SOFTWARE=1 ALSOFT_DRIVERS=null
 fi
+if [[ ${3:-} == --offline ]];then printf "versionCheck=false\n" >> "$client/config/fml.toml"; fi
 cd "$stage"
 flags=()
 if [[ $1 == off ]]; then flags+=(-PdisableLive); fi

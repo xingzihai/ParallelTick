@@ -43,17 +43,25 @@ def extract(raw, clients, number):
         for key in EXTRA_SRG:
             results['srg-'+key] = read(raw / 'srg' / key / 'measurements.txt')
     for arm, key in [('on', 'client'), ('off', 'client-off')]:
-        lines = []
-        for row in read(clients / f'a{number}-{arm}' / 'summary.txt'):
-            for marker in ('PTCLIENT ', 'ParallelTick | done frames=', CLOSED, SAVED):
-                if marker in row:
-                    line = row[row.index(marker):]
-                    # The game echoes the same completed frame report to chat twice.
-                    if not (marker.startswith('ParallelTick |') and line in lines):
-                        lines.append(line)
-                    break
-        results[key] = lines
+        results[key] = client_markers(clients / f'a{number}-{arm}' / 'summary.txt')
     return results
+
+
+def client_markers(path):
+    lines = []
+    for row in read(path):
+        for marker in ('PTCLIENT ', 'ParallelTick | done frames=', CLOSED, SAVED):
+            if marker in row:
+                line = row[row.index(marker):]
+                # The game echoes the same completed frame report to chat twice.
+                if not (marker.startswith('ParallelTick |') and line in lines):
+                    lines.append(line)
+                break
+    return lines
+
+
+def has_policy_counters(version):
+    return version == '1.3.0' or generation(version) >= 6
 
 
 def one(lines, prefix):
@@ -79,7 +87,7 @@ def status(line, enabled, version, reason='jvm-off', detailed=False):
     require(int(data['applied']) == sum(int(data[k]) for k in ('direct', 'reused', 'parallelUsed')),
             'Inconsistent call breakdown')
     sampling = enabled and (version.endswith('.5') or detailed)
-    if generation(version) >= 6:
+    if has_policy_counters(version):
         require(int(data['policyWaves'])<=int(data['batches'])<=int(data['policyWaves'])+1, 'Wave accounting')
         require(0<=int(data['policyFullUsed'])<=int(data['parallelUsed']), 'Full sort accounting')
         require(0<=int(data['policySamples'])<=int(data['batches']), 'Timing accounting')
@@ -269,7 +277,7 @@ def check_client(lines, enabled, version):
     require(int(sensors['verified']) >= 352 and int(sensors['parallelUsed']) == used,
             'Incomplete client checks')
     if enabled:
-        key = 'policySamples' if generation(version) >= 6 else 'costSamples'
+        key = 'policySamples' if has_policy_counters(version) else 'costSamples'
         require(int(sensors[key]) > 0, 'Missing integrated cost samples')
 
 

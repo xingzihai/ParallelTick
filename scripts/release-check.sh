@@ -18,6 +18,7 @@ if [[ $version != 1.1.0 ]];then
     case "$version" in
         1.1.1) prior=1.1.0 ;;
         1.2.0) prior=1.1.1 ;;
+        1.3.0) prior=1.2.0 ;;
         *) echo "Missing previous-version mapping" >&2; exit 2 ;;
     esac
     grep -qx "modVersion=$prior" "$ref/gradle.properties" || { echo "Expected $prior" >&2;exit 2; }
@@ -49,9 +50,24 @@ if [[ $version != 1.1.0 ]];then
     done
     python3 -B scripts/compare-release.py "$archive" --collect "$out/raw"
     python3 -B scripts/compare-release.py "$archive" --check
-    for mode in qa deep;do
+    if [[ $version == 1.3.0 ]];then
+        mkdir "$out/reverse-raw"
+        for name in "$version" "$prior";do
+            source_root=$ref
+            if [[ $name == "$version" ]];then source_root=$root;fi
+            python3 -B scripts/compare-release.py "$out/reverse-$name" --forge "$source_root" "${@:3}"
+            cp "$out/reverse-$name/current.log" "$out/reverse-raw/$name.log"
+        done
+        python3 -B scripts/compare-release.py "$archive/reverse" --collect "$out/reverse-raw" --fixed-only
+        python3 -B scripts/compare-release.py "$archive/reverse" --check --fixed-only
+    fi
+    modes=(qa deep)
+    if [[ $version != 1.1.1 ]];then modes+=(off);fi
+    for mode in "${modes[@]}";do
         opts=()
         if [[ $mode == deep ]];then opts+=(-PdeepProfile);fi
+        if [[ $mode == off && $version == 1.2.0 ]];then opts+=(-PdisableSpatial);fi
+        if [[ $mode == off && $version == 1.3.0 ]];then opts+=(-PdisableBrain);fi
         ./gradlew "${flags[@]}" -PgameTests "${opts[@]}" :forge-1.20.1:runGameTestServer |& tee "$out/$mode.log"
         grep -q '^PT_ANALYZE .*analysis=done samples=20 ' "$out/$mode.log"
     done
