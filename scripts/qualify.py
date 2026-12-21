@@ -101,6 +101,8 @@ def check_build(lines, number):
         exact(lines, 'PT_PROBE interrupted=true assertion=true recovered=true')
     if number >= 11:
         exact(lines, 'PT_SHARED_TEST views=64 checks=256 detached=true missing=true')
+    if number >= 12:
+        suites += ('OverlapIndex',)
     for name in suites:
         one(lines, name + 'Test passed')
     for task in ('performanceCheck', 'orderPerformanceCheck', 'probePerformanceCheck'):
@@ -165,6 +167,10 @@ def check_server(lines, enabled, version, detailed=False):
             shared = fields(one(lines,'PT_SHARED'))
             require(shared['checked']=='256' and (int(shared['frames']) > 0 if enabled else shared['frames']=='0'),
                     'Shared ID frames omitted or reported after veto')
+        if n >= 12:
+            index = fields(one(lines,'PT_INDEX'))
+            require(0 < int(index['reused']) < int(index['bodies']) and index['mismatches']=='0',
+                    'No verified partial AABB reuse')
         for label in ('PT_ISOLATION checks=3072','PT_ADAPT checks=1024'):
             rec = fields(one(lines,label))
             require(rec['live']==live and rec['faults']==rec['mismatches']=='0',label)
@@ -259,6 +265,8 @@ def main():
             require('dev/paralleltick/core/live/SortCosts.class' in jar.namelist(), 'Missing SortCosts')
             if number >= 7:
                 require('dev/paralleltick/core/profile/Workload.class' in jar.namelist(), 'Workload missing')
+            if number >= 12:
+                require('dev/paralleltick/core/collision/OverlapIndex.class' in jar.namelist(), 'Missing collision/OverlapIndex')
             if number >= 10:
                 require('dev/paralleltick/core/live/SharedWorkers.class' in jar.namelist(), 'Shared pool missing')
             if number >= 9:

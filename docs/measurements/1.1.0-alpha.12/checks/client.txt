@@ -1,0 +1,11 @@
+PTCLIENT null-ready
+PTCLIENT creating version=1.1.0-alpha.12
+PTCLIENT ready
+PTCLIENT paused frames=30 stable=true
+PTCLIENT easy=279 checks=3072 submitted=0
+PTCLIENT dense=279 checks=6144 adopted=2880 contributors=2 faults=0
+ParallelTick | done frames=600/600 gaps=1 fps=30.0 avg=33.358ms p50=33.387ms p95=38.585ms p99=40.056ms max=47.313ms budget=normal
+PTCLIENT sensors=64 verified=493 yielding=0 live=true reason=verified applied=6637 submitted=2886 fallback=0 rejected=6129 throttled=0 bypass=0 faults=0 backgroundLanes=0 workerLimit=2 orderThreads=2 reused=483 direct=3274 parallelUsed=2880 directRepairs=2697 parallelRepairs=0 fullChanges=3432 localOnly=536 smallGroups=128 batches=126 late=6 invalid=0 sharedFrames=126 cooldowns=0 maxContributors=2 completed=2881 policyWaves=126 policyFullUsed=2880 localLeads=12 policySkip=0 policyProbe=0 policyBackoff=0 policyResume=0 policySamples=16 policyDispatchNs=4478804 policyRankNs=350228 costSampling=false costSamples=0 waveSamples=0 keysNs=0 verifyNs=0 rankSamples=0 rankNs=0 retrySamples=0 retryNs=0 snapshotNs=0 submitNs=0 laneSamples=0 queueNs=0 workSamples=0 workNs=0 adoptedSamples=0 adoptedNs=0 policy=adaptive
+ParallelTick L4 session closed
+All dimensions are saved
+PTCLIENT done

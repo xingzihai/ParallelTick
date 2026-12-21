@@ -59,6 +59,22 @@ def specialized(d, version):
             side=row['side']
             name='有' if row['detour']=='true' else '无'
             append((side+'×'+side, row['queries'], name),routes[i:i+3])
+    if version >= 12:
+        index = read(d/'index/summary.csv')
+        require(len(index)==18,'Index controls missing')
+        lines.extend(['','## 增量空间索引', '',
+            '本表由独立批次测量。每项为整批耗时中位数，单位微秒。上表的基础包围盒实验保留了无索引入口。'
+            '本表在相同输入上对照顺序遍历、Alpha 11 的完整双线程计算分支和 Alpha 12 引入的索引分支。'
+            '包含数值准备、后台交接与收取，不含游戏世界采集。移动比例高时可能因重算与维护索引更慢。','',
+            '| 场景 | 实体 × 查询 | 移动数 | 串行 | 完整双线程 | 增量双线程 | 较完整双线程 | 增量 P99 |',
+            '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |'])
+        labels = dict(survey='命令规模',static='静止',sparse='少量移动',busy='频繁移动',all='全部移动',dense='密集重叠')
+        for i in range(0,len(index),3):
+            a,b,c=index[i:i+3]
+            require([r['mode'] for r in (a,b,c)]==['direct','alpha11','alpha12'],'Index benchmark arms')
+            fields = [labels[c['scene']], c['bodies']+' × '+c['queries'], c['moved'],
+                      *(micros(r['p50_us']) for r in (a,b,c)), change(c['p50_us'],b['p50_us']), micros(c['p99_us'])]
+            lines.append('| '+' | '.join(fields)+' |')
     return lines+['']
 
 

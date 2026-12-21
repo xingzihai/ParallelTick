@@ -91,7 +91,9 @@ final class BoxSurvey {
             if (!row.isEmpty()) occupied++;
         }
         String message = "ParallelTick | 区域生物 " + result.bodies() + "，有生物的格子 " + occupied
-                + "/64，单格最多 " + peak + "，有效工作线程 " + result.workers() + "，" + result.outcome();
+                + "/64，单格最多 " + peak + "，有效工作线程 " + result.workers()
+                + "，索引复用 " + (result.outcome() == NearbyBoxes.Outcome.ACCEPTED ? run.prediction.reusedBodies() : 0)
+                + "，" + result.outcome();
         run.source.sendSuccess(() -> Component.literal(message), false);
     }
 

@@ -35,6 +35,7 @@ public final class NearbyBoxes implements AutoCloseable {
         }
 
         public boolean ready() { return ticket.ready(); }
+        public int reusedBodies() { return ticket.reusedBodies(); }
     }
 
     private final OverlapBatch batch;
@@ -77,7 +78,7 @@ public final class NearbyBoxes implements AutoCloseable {
         if (!supported(bodies.size(), queries.size())) return null;
         try {
             Box area = copy(region);
-            var t = batch.submit(bounds(bodies), queries(queries), now);
+            var t = batch.submitIndexed(bounds(bodies), queries(queries), now);
             return t == null ? null : new Prediction(level, area, bodies, t);
         } catch (IllegalArgumentException invalid) {
             return null;

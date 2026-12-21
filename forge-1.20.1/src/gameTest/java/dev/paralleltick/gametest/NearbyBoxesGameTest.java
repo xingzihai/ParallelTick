@@ -37,6 +37,7 @@ public final class NearbyBoxesGameTest {
         private boolean live;
         private long captureNs, resolveNs, directNs;
         private int retries;
+        private AABB originalSecond;
 
         Trial(GameTestHelper test) {
             this.test = test;
@@ -58,7 +59,7 @@ public final class NearbyBoxesGameTest {
         void start() {
             try {
                 for (int i = 0; i < 192; i++) spawn(2 + (i % 16) * .75, 2 + (i / 16));
-                spawn(15.75, 8);
+                spawn(16.75, 8); // Enter from the neighboring chunk.
                 for (int i = 0; i < 64; i++) {
                     double a = x + 1.5 + (i % 8) * 1.5, b = z + 1.5 + (i / 8) * 1.5;
                     queries.add(new AABB(a, 198, b, a + 1.5, 201, b + 1.5));
@@ -84,6 +85,8 @@ public final class NearbyBoxesGameTest {
         }
 
         private void phase(int index, int attempt) {
+            // Restore the exact grid after the intentional stale-query test.
+            if (index == 4) queries.set(1, originalSecond);
             long captureStart = System.nanoTime();
             var prediction = work.submit(level, region, queries);
             long capture = System.nanoTime() - captureStart;
@@ -100,7 +103,7 @@ public final class NearbyBoxesGameTest {
                     old.discard();
                     spawn(old.getX() - x, old.getZ() - z);
                 }
-                case 3 -> queries.set(1, queries.get(1).move(0, 0, .1));
+                case 3 -> originalSecond = queries.set(1, queries.get(1).move(0, 0, .1));
                 case 4 -> spawned.get(192).setPos(x + 8, 198, z + 8);
                 default -> { }
             }
@@ -135,6 +138,9 @@ public final class NearbyBoxesGameTest {
                     if (index < 6) phase(index + 1, 0);
                     else {
                         close();
+                        int reused = prediction.reusedBodies();
+                        test.assertTrue(reused > 0 && reused < result.bodies(), "Expected a partial index update");
+                        System.out.println("PT_INDEX reused=" + reused + " bodies=" + result.bodies() + " mismatches=0");
                         System.out.println("PT_BOX_RETRIES count=" + retries);
                         System.out.println("PT_BOX_COST accepted=2 captureNs=" + captureNs
                                 + " resolveNs=" + resolveNs + " directNs=" + directNs);

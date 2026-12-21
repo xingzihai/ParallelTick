@@ -36,6 +36,9 @@ python3 -B scripts/check-overlap.py "$archive/overlap"
 mkdir -p "$archive/routes"
 bash scripts/route-check.sh "$archive/routes/samples.csv" > "$archive/routes/summary.csv"
 python3 -B scripts/check-route.py "$archive/routes"
+mkdir -p "$archive/index"
+bash scripts/index-bench.sh "$archive/index/samples.csv" > "$archive/index/summary.csv"
+python3 -B scripts/check-index.py "$archive/index"
 for mode in qa off detailed;do
     extra=()
     if [[ $mode == off ]];then extra+=(-PdisableLive); fi
@@ -55,5 +58,6 @@ for mode in qa off detailed;do
     grep -q "^PT_BOXES .*mismatches=0 command=$dispatch" "$out/$mode.log"
     grep -q "^PT_ROUTES .*mismatches=0 command=$dispatch" "$out/$mode.log"
     grep -q '^PT_SHARED frames=[0-9]* checked=256' "$out/$mode.log"
+    grep -q '^PT_INDEX reused=.* mismatches=0' "$out/$mode.log"
     grep -q "All 17 required tests passed" "$out/$mode.log"
 done

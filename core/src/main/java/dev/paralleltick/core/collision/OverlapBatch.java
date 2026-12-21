@@ -62,6 +62,7 @@ public final class OverlapBatch implements AutoCloseable {
     private final int maxLanes;
     private final boolean ownsWorkers;
     private Ticket current;
+    private OverlapIndex previous;
     private boolean closed;
 
     public OverlapBatch(int workers) { this(SharedWorkers.standalone(Math.min(16, workers)), workers, true); }
@@ -79,13 +80,22 @@ public final class OverlapBatch implements AutoCloseable {
 
     /** Null means unavailable. All work is speculative. Never wait for a ticket. */
     public Ticket submit(Box[] bodies, Box[] queries, int tick) {
+        return submit(bodies, queries, tick, false);
+    }
+
+    /** Reuse the last accepted numeric index. No change to the take contract. */
+    public Ticket submitIndexed(Box[] bodies, Box[] queries, int tick) {
+        return submit(bodies, queries, tick, true);
+    }
+
+    private Ticket submit(Box[] bodies, Box[] queries, int tick, boolean indexed) {
         checkOwner();
         if (closed || current != null || bodies.length == 0 || bodies.length > MAX_BODIES
                 || queries.length == 0 || queries.length > MAX_QUERIES) return null;
         int words = (bodies.length + 63) >>> 6;
         int count = Math.min(words, Math.min(maxLanes, workers.availableBackground()));
         if (count == 0) return null;
-        Ticket t = new Ticket(bodies, queries, tick, words, count);
+        Ticket t = new Ticket(bodies, queries, tick, words, count, indexed, previous);
         current = t;
         if (!workers.submitBackground(count, i -> t.filter(i * words / count, (i + 1) * words / count))) {
             discard(t);
@@ -104,6 +114,7 @@ public final class OverlapBatch implements AutoCloseable {
             ticket.cancelled = true;
             return null;
         }
+        previous = ticket.index;
         return ticket.hits;
     }
 
@@ -122,6 +133,7 @@ public final class OverlapBatch implements AutoCloseable {
     @Override public void close() {
         checkOwner();
         closed = true;
+        previous = null;
         discard(current);
         if (ownsWorkers) workers.close();
     }
@@ -130,25 +142,34 @@ public final class OverlapBatch implements AutoCloseable {
         private final Box[] bodies, queries;
         private final int tick;
         private final Hits hits;
+        private final OverlapIndex index, base;
         private final AtomicInteger left;
         private volatile boolean failed, cancelled;
 
-        private Ticket(Box[] bodies, Box[] queries, int tick, int words, int count) {
+        private Ticket(Box[] bodies, Box[] queries, int tick, int words, int count,
+                       boolean indexed, OverlapIndex previous) {
             this.bodies = bodies.clone();
             this.queries = queries.clone();
             for (Box b : this.bodies) Objects.requireNonNull(b);
             for (Box q : this.queries) Objects.requireNonNull(q);
             this.tick = tick;
             this.hits = new Hits(new long[queries.length][words], count);
+            this.index = indexed ? new OverlapIndex(this.bodies, this.queries, hits.masks) : null;
+            this.base = indexed ? previous : null;
             this.left = new AtomicInteger(count);
         }
 
         public boolean ready() { return left.get() == 0; }
 
+        /** Diagnostic only. Consumers must still validate the ticket with take. */
+        public int reusedBodies() {
+            return ready() && !failed && !cancelled && index != null ? index.reusedBodies() : 0;
+        }
+
         private void filter(int first, int end) {
             boolean finished = false;
             try {
-                if (!cancelled) scan(first, end);
+                if (!cancelled && (index == null || !index.patch(base, first, end))) scan(first, end);
                 finished = true;
             } finally {
                 if (!finished) failed = true;

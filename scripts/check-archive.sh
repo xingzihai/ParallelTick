@@ -49,6 +49,7 @@ for (( n=5; n<=release; n++ )); do
     if (( n >= 7 )); then python3 -B scripts/phase_report.py "$n" --check;fi
     if (( n >= 9 )); then python3 -B scripts/check-route.py "$folder/routes";fi
     if (( n >= 8 )); then python3 -B scripts/check-overlap.py "$folder/overlap";fi
+    if (( n >= 12 )); then python3 -B scripts/check-index.py "$folder/index";fi
     if (( n >= 8 )); then python3 -B scripts/experiment_chart.py "$n" --check; fi
     sha256sum -c "artifacts/$version/SHA256SUMS"
 done
