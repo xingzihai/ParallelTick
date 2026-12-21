@@ -92,6 +92,8 @@ def status(line, enabled, version, reason='jvm-off', detailed=False):
 def check_build(lines, number):
     suites = ('Compatibility', 'FrameWindow', 'Prediction', 'Probe', 'Session',
               'ShadowVerifier', 'SnapshotCheck', 'StableOrder', 'Timings')
+    if number >= 8:
+        suites += ('OverlapBatch',)
     for name in suites:
         one(lines, name + 'Test passed')
     for task in ('performanceCheck', 'orderPerformanceCheck', 'probePerformanceCheck'):
@@ -141,6 +143,12 @@ def check_server(lines, enabled, version, detailed=False):
                         'Unexpected workload groups')
             else:
                 require(workload['sensors']=='off' and 'calls' not in workload, 'Workload after veto')
+        if n >= 8:
+            exact(lines, 'PT_BOXES workers=2 accepted=2 stale=5 busy=1 queries=512 mismatches=0 command='+live)
+            retries = fields(one(lines,'PT_BOX_RETRIES'))
+            cost = fields(one(lines,'PT_BOX_COST accepted=2'))
+            require(int(retries['count'])>=0 and all(int(cost[k])>0 for k in ('captureNs','resolveNs','directNs')),
+                    'AABB timing samples missing')
         for label in ('PT_ISOLATION checks=3072','PT_ADAPT checks=1024'):
             rec = fields(one(lines,label))
             require(rec['live']==live and rec['faults']==rec['mismatches']=='0',label)
@@ -235,6 +243,8 @@ def main():
             require('dev/paralleltick/core/live/SortCosts.class' in jar.namelist(), 'Missing SortCosts')
             if number >= 7:
                 require('dev/paralleltick/core/profile/Workload.class' in jar.namelist(), 'Workload missing')
+            if number >= 8:
+                require('dev/paralleltick/forge/BoxSurvey.class' in jar.namelist(), 'BoxSurvey missing')
             if number >= 6:
                 require('dev/paralleltick/core/live/DispatchPolicy.class' in jar.namelist(), 'Policy missing')
                 check_server(records['detailed'], True, version, detailed=True)

@@ -8,6 +8,7 @@ tasks.withType(JavaCompile).configureEach {
 
 // These are Java main programs so the same checks also run with a bare JDK.
 def suites = [
+    overlapBatchTest: 'dev.paralleltick.core.collision.OverlapBatchTest',
     predictionTest: "dev.paralleltick.core.live.PredictionTest",
     frameWindowTest: "dev.paralleltick.core.client.FrameWindowTest",
     snapshotCheckTest: "dev.paralleltick.core.profile.SnapshotCheckTest",

@@ -22,6 +22,46 @@ def change(x, y):
     return ('<0.05%' if abs(v) < .05 else f'{v:+.1f}%'.replace('-', '−'))
 
 
+def specialized(d, version):
+    lines = ['## 包围盒筛选实验', '',
+             '每批经过时间的中位数，单位为微秒。每种配置有 240 批。'
+             '直接遍历是顺序相交计算。旧双线程来自 Alpha 7 测试代码，新双线程是 Alpha 8 引入的按位筛选。'
+             '计时不含访问真实世界，后台组包含数值拷贝、提交、等待所有结果、输入复核和位集合还原。正式游戏命令不会等待。','',
+             '| 实体数 | 查询数 | 分布 | 直接遍历 | 旧双线程 | 新双线程 | 较直接遍历 | 较旧双线程 | 新双线程 P99 |',
+             '| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |']
+
+    def micros(v):
+        return f'{float(v):,.2f}'
+
+    def append(key, rows):
+        a, b, c = [r['p50_us'] for r in rows]
+        tail = rows[-1]['p99_us']
+        fields = [*key, micros(a), micros(b), micros(c), change(c, a), change(c, b), micros(tail)]
+        lines.append('| '+' | '.join(fields)+' |')
+
+    boxes = read(d / 'overlap/summary.csv')
+    require(len(boxes)==18, 'AABB arm missing')
+    for i in range(0,18,3):
+        row = boxes[i]
+        name = '重叠' if row['overlap']=='true' else '分散'
+        append((row['bodies'], row['queries'], name), boxes[i:i+3])
+    if version >= 9:
+        routes = read(d / 'routes/summary.csv')
+        require(len(routes)==18, 'Route arm missing')
+        lines.extend(['','## 平地寻路实验', '',
+                      '每批经过时间的中位数，单位为微秒。三种方式使用同一套受限的平面算法，各记录 120 批。'
+                      '前台串行包括地图复制与求解。后台组额外包含调度、等待、地图复查及结果核对。'
+                      '这个对照只能测量该模型的并行成本，不能用来推断原版导航或服务器的加速比。','',
+                      '| 地图 | 目标数 | 绕行 | 前台串行 | 一个后台线程 | 两个后台线程 | 双线程较串行 | 双线程较单后台 | 双线程 P99 |',
+                      '| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |'])
+        for i in range(0,18,3):
+            row=routes[i]
+            side=row['side']
+            name='有' if row['detour']=='true' else '无'
+            append((side+'×'+side, row['queries'], name),routes[i:i+3])
+    return lines+['']
+
+
 def render(version):
     d = ROOT / 'docs' / 'measurements' / f'1.1.0-alpha.{version}'
     rows = read(d / 'paired/summary.csv')
@@ -76,6 +116,8 @@ def render(version):
     for metric,label in [('combined_us','主线程和排序线程 CPU'),('process_us','进程 CPU'),('allocated_B','主线程和排序线程分配量')]:
         a,b,c = [sum(float(x[metric])*int(x['n']) for x in rows[k::3]) for k in range(3)]
         line(label,change(b,a),change(b,c))
+    if version >= 8:
+        lines.extend(['']+specialized(d,version))
     lines.extend(['',END])
     return '\n'.join(lines)
 

@@ -113,6 +113,11 @@ public final class LiveSort {
     private Workload workload;
     private String lastWorkload = "workload=idle";
 
+    static boolean surveyEnabled(MinecraftServer server) {
+        LiveSort s = LOCAL.get();
+        return s != null && s.server == server && s.enabled() && s.pool != null;
+    }
+
     static boolean measuring() {
         LiveSort s = LOCAL.get();
         return s != null && s.workload != null;

@@ -30,6 +30,7 @@ def restore4(base):
         if hashlib.sha256(f.read_bytes()).hexdigest()!=sha:
             raise ValueError(name)
         shutil.copyfile(f,(forge if name in ['LiveSort.java','ParallelTick.java'] else live)/name)
+    (forge/'BoxSurvey.java').unlink(missing_ok=True)
     for name in ['SortCosts.java','DispatchPolicy.java']:
         (live/name).unlink(missing_ok=True)
     version=next(v for v in (base/'gradle.properties').read_text().splitlines() if v.startswith('modVersion='))
