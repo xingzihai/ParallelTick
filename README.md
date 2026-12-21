@@ -10,7 +10,7 @@ Alpha 6 根据实际采用的完整排序数和抽样耗时调整派发。连续
 
 [下载 Forge 1.20.1 实验版](artifacts/1.1.0-alpha.6/paralleltick-forge-1.20.1-1.1.0-alpha.6.jar) · [校验值](artifacts/1.1.0-alpha.6/SHA256SUMS) · [本版实测与限制](docs/Alpha6.md) · [交互报告，下载后打开](docs/ParallelTick-1.1.0-alpha.6-Performance.html)
 
-[验证指南](docs/Qualification.md) · [调度与保真设计](docs/ParallelTick-Design.md) · [测试方法](vanilla-bench/README.md) · [客户端](docs/Client.md) · [模组兼容](compat-srg/README.md) · [Alpha 5 结果](docs/Alpha5.md) · [Alpha 4 结果](docs/Alpha4.md) · [Alpha 3 历史结果](docs/Results.md)
+[长期目标与开发计划](docs/Roadmap.md) · [验证指南](docs/Qualification.md) · [调度与保真设计](docs/ParallelTick-Design.md) · [测试方法](vanilla-bench/README.md) · [客户端](docs/Client.md) · [模组兼容](compat-srg/README.md) · [Alpha 5 结果](docs/Alpha5.md) · [Alpha 4 结果](docs/Alpha4.md) · [Alpha 3 历史结果](docs/Results.md)
 
 ## 试用和回滚
 
