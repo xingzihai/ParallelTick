@@ -59,6 +59,7 @@ public final class ParallelTick {
         bus.addListener(this::started);
         bus.addListener(this::tick);
         bus.addListener(this::registerCommands);
+        bus.addListener(routes::unloaded);
         bus.addListener(this::stopping);
         bus.addListener(this::stopped);
     }

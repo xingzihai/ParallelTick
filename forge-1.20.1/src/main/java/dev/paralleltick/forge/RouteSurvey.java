@@ -6,6 +6,7 @@ import dev.paralleltick.core.navigation.FlatRoutes.Profile;
 import dev.paralleltick.core.navigation.FlatRoutes.Query;
 import dev.paralleltick.core.navigation.FlatRoutes.Surface;
 import dev.paralleltick.core.navigation.RoutePredictions;
+import dev.paralleltick.core.navigation.TerrainRevision;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -13,6 +14,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraftforge.event.level.ChunkEvent;
 import org.slf4j.Logger;
 
 import java.util.Arrays;
@@ -31,31 +34,37 @@ public final class RouteSurvey {
         final RoutePredictions workers;
         int last;
         boolean requested;
-        Run pending;
+        volatile Run pending;
         State(SharedWorkers workers) { this.workers = new RoutePredictions(workers, 2); }
     }
 
-    /** Keep every sampled state on the server thread. Workers get only the numeric surface. */
+    /** Main-thread only. A revision lives at most as long as the pending batch. */
     public static final class Slice {
         private final ServerLevel level;
         private final BlockPos anchor;
-        private final BlockState[] states;
-        private final Surface map;
+        private final TerrainRevision revision;
 
-        private Slice(ServerLevel level, BlockPos anchor, BlockState[] states, byte[] cells) {
+        private Slice(ServerLevel level, BlockPos anchor, TerrainRevision revision) {
             this.level = level;
             this.anchor = anchor;
-            this.states = states;
-            // The world identity is checked by reference in unchanged(), never by a hash.
-            this.map = new Surface(0, anchor.getX(), anchor.getY(), anchor.getZ(), 16, 16, cells);
+            this.revision = revision;
         }
 
-        public Surface map() { return map; }
+        public Surface map() { return revision.sample(); }
 
-        public boolean unchanged(Slice check) {
-            if (check == null || level != check.level || !map.same(check.map)) return false;
-            for (int i = 0; i < states.length; i++) if (states[i] != check.states[i]) return false;
-            return true;
+        private static TerrainRevision.Reader<BlockState> reader(LevelChunk chunk, BlockPos anchor) {
+            int x = anchor.getX(), y = anchor.getY(), z = anchor.getZ();
+            var cursor = new BlockPos.MutableBlockPos();
+            return (cell, layer) -> chunk.getBlockState(cursor.set(
+                    x + (cell & 15), y - 1 + layer, z + (cell >> 4)));
+        }
+
+        private static boolean open(BlockState ground, BlockState feet, BlockState head, BlockState above) {
+            var floor = ground.getBlock();
+            return (floor == Blocks.STONE || floor == Blocks.COBBLESTONE
+                    || floor == Blocks.DIRT || floor == Blocks.GRASS_BLOCK)
+                    && feet.getBlock() == Blocks.AIR && head.getBlock() == Blocks.AIR
+                    && above.getBlock() == Blocks.AIR;
         }
 
         /** No chunk tickets, shape queries, entity calls, predicates, navigation or RNG. */
@@ -65,23 +74,38 @@ public final class RouteSurvey {
             if (y <= level.getMinBuildHeight() || y > level.getMaxBuildHeight() - 3) return null;
             var chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
             if (chunk == null) return null;
-            var pos = new BlockPos.MutableBlockPos();
-            var states = new BlockState[1024];
-            byte[] cells = new byte[256];
-            for (int i = 0; i < 256; i++) {
-                int j = i * 4;
-                for (int h = 0; h < 4; h++) {
-                    pos.set(x + (i & 15), y - 1 + h, z + (i >> 4));
-                    states[j+h] = chunk.getBlockState(pos);
-                }
-                var floor = states[j].getBlock();
-                if ((floor == Blocks.STONE || floor == Blocks.COBBLESTONE
-                        || floor == Blocks.DIRT || floor == Blocks.GRASS_BLOCK)
-                        && states[j+1].getBlock() == Blocks.AIR && states[j+2].getBlock() == Blocks.AIR
-                        && states[j+3].getBlock() == Blocks.AIR) cells[i] = 1;
-            }
-            return new Slice(level, new BlockPos(x, y, z), states, cells);
+            var anchor = new BlockPos(x, y, z);
+            var version = new TerrainRevision(level, chunk,
+                    chunk.getSection(chunk.getSectionIndex(y - 1)), chunk.getSection(chunk.getSectionIndex(y + 2)),
+                    x, y, z, reader(chunk, anchor), Slice::open);
+            return new Slice(level, anchor, version);
         }
+
+        /** Always resolve the original dimension and chunk again before reading. */
+        public Surface verify() {
+            var server = level.getServer();
+            if (!server.isSameThread()) throw new IllegalStateException("Off-thread terrain verification");
+            if (server.getLevel(level.dimension()) != level) {
+                revision.retire();
+                return null;
+            }
+            var chunk = level.getChunkSource().getChunkNow(anchor.getX() >> 4, anchor.getZ() >> 4);
+            if (chunk == null) {
+                revision.retire();
+                return null;
+            }
+            int y = anchor.getY();
+            return revision.verify(level, chunk, chunk.getSection(chunk.getSectionIndex(y - 1)),
+                    chunk.getSection(chunk.getSectionIndex(y + 2)));
+        }
+    }
+
+    /** An unload can veto reuse, never authorize it. Ignore clients and unrelated chunks. */
+    void unloaded(ChunkEvent.Unload event) {
+        if (sessions.isEmpty() || !(event.getLevel() instanceof ServerLevel level)) return;
+        var state = sessions.get(level.getServer());
+        var run = state == null ? null : state.pending;
+        if (run != null) run.captured.revision.unloaded(event.getChunk());
     }
 
     private record Run(CommandSourceStack source, Slice captured, int tick, long captureNs,
@@ -133,7 +157,7 @@ public final class RouteSurvey {
             var feet = BlockPos.containing(source.getPosition());
             Slice captured = Slice.capture(source.getLevel(), feet);
             if (captured == null) return fail(source, "需要已加载的区块和有效高度。");
-            var map = captured.map;
+            var map = captured.map();
             int start = map.cell(feet.getX(), feet.getY(), feet.getZ());
             if (!map.open(start)) return fail(source, "请站在石头、圆石、泥土或草方块上，脚部起连续三格需为空气。");
             Query[] jobs = targets(map, start);
@@ -163,25 +187,25 @@ public final class RouteSurvey {
         if (!expired && !run.batch.finished()) return;
         try {
             var original = run.captured;
-            if (expired || !LiveSort.surveyEnabled(server) || run.batch.contributors() == 0 || server.getLevel(original.level.dimension()) != original.level) {
-                fail(run.source, "诊断过期、未完成或维度已更换，已丢弃。");
+            if (expired || !LiveSort.surveyEnabled(server) || run.batch.contributors() == 0) {
+                fail(run.source, "诊断过期、未完成或已禁用，已丢弃。");
                 return;
             }
             long begin = System.nanoTime();
-            Slice current = Slice.capture(original.level, original.anchor);
-            if (!original.unchanged(current)) {
-                fail(run.source, "地形变化或区块已卸载，已丢弃全部预测。");
+            Surface current = original.verify();
+            if (current == null) {
+                fail(run.source, "地形、维度或区块已变化，已丢弃全部预测。");
                 return;
             }
             int found = 0;
             for (int i = 0; i < run.jobs.length; i++) {
-                if (run.batch.length(now, current.map, i, run.jobs[i]) > 0) found++;
+                if (run.batch.length(now, current, i, run.jobs[i]) > 0) found++;
             }
             long check = System.nanoTime() - begin;
             String text = "ParallelTick | 仅平面模型，预测可达 " + found + "/" + run.jobs.length
                     + "，工作线程 " + run.batch.contributors() + "，耗时（微秒） 采集 " + run.captureNs/1000
                     + "，启动与提交 " + run.launchNs/1000 + "，最长分片 " + run.batch.longestSearchNanos()/1000
-                    + "，复验 " + check/1000 + "。实际生物导航未改动。";
+                    + "，复验 " + check/1000 + "，地形复验 1024 项。实际生物导航未改动。";
             run.source.sendSuccess(() -> Component.literal(text), false);
         } catch (RuntimeException failure) {
             LOG.warn("Cannot verify route sample", failure);

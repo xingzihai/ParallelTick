@@ -75,6 +75,31 @@ def specialized(d, version):
             fields = [labels[c['scene']], c['bodies']+' × '+c['queries'], c['moved'],
                       *(micros(r['p50_us']) for r in (a,b,c)), change(c['p50_us'],b['p50_us']), micros(c['p99_us'])]
             lines.append('| '+' | '.join(fields)+' |')
+    if version >= 13:
+        terrain = read(d/'terrain/summary.csv')
+        require(len(terrain)==8,'Terrain controls missing')
+        lines.extend(['','## 地形复验', '',
+            '模拟实验按每份地图的平均纳秒比较，合计包含初次采集和使用前复验。'
+            '完整重建与版本复验都检查相同的地形依赖。后者在发现首个不同状态时可以立即拒绝。','',
+            '| 地形 | 复验读数 | 完整重建合计 | 版本合计 | 合计变化 | 版本复验 | 复验分配字节 |',
+            '| --- | ---: | ---: | ---: | ---: | ---: | ---: |'])
+        labels = dict(STABLE='稳定', SAME_MASK='格子通行性不变', SHORTCUT='出现新捷径', LAST='最后一格变化')
+        for i in range(0,8,2):
+            a,b=terrain[i:i+2]
+            require([a['mode'],b['mode']]==['rebuild','reuse'],'Terrain benchmark arms')
+            fields = [labels[b['case']],b['reads_each'],a['total_mean_ns'],b['total_mean_ns'],
+                      change(b['total_mean_ns'],a['total_mean_ns']),b['verify_mean_ns'],b['verify_mean_bytes']]
+            lines.append('| '+' | '.join(fields)+' |')
+        import re
+        rows = (d/'checks/qa.txt').read_text().splitlines()
+        sample = next(r for r in rows if r.startswith('PT_TERRAIN_COST pairs=32 '))
+        arrays = re.findall(r'\[([\d, ]+)\]',sample)
+        times = [sorted(map(int,x.split(','))) for x in arrays]
+        require(len(times)==2 and all(len(t)==32 and min(t)>0 for t in times),'Incomplete in-game verification')
+        full,used = (t[15] for t in times)
+        lines.extend(['',f'默认配置的 Forge GameTest 在同一块稳定地形上交替测量 32 对复验。'
+                      f'按第 16 个有序样本计算，完整重建为 {full/1000:.2f} 微秒，复用前核验为 {used/1000:.2f} 微秒，'
+                      f'变化 {change(used,full)}。仅计复验，未测生物寻路或整刻。'])
     return lines+['']
 
 

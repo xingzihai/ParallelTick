@@ -10,6 +10,7 @@ tasks.withType(JavaCompile).configureEach {
 def suites = [
     overlapIndexTest: 'dev.paralleltick.core.collision.OverlapIndexTest',
     sharedWorkersTest: 'dev.paralleltick.core.live.SharedWorkersTest',
+    terrainRevisionTest: 'dev.paralleltick.core.navigation.TerrainRevisionTest',
     routePredictionsTest: 'dev.paralleltick.core.navigation.RoutePredictionsTest',
     overlapBatchTest: 'dev.paralleltick.core.collision.OverlapBatchTest',
     predictionTest: "dev.paralleltick.core.live.PredictionTest",

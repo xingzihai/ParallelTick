@@ -103,6 +103,8 @@ def check_build(lines, number):
         exact(lines, 'PT_SHARED_TEST views=64 checks=256 detached=true missing=true')
     if number >= 12:
         suites += ('OverlapIndex',)
+    if number >= 13:
+        suites += ('TerrainRevision',)
     for name in suites:
         one(lines, name + 'Test passed')
     for task in ('performanceCheck', 'orderPerformanceCheck', 'probePerformanceCheck'):
@@ -171,6 +173,9 @@ def check_server(lines, enabled, version, detailed=False):
             index = fields(one(lines,'PT_INDEX'))
             require(0 < int(index['reused']) < int(index['bodies']) and index['mismatches']=='0',
                     'No verified partial AABB reuse')
+        if n >= 13:
+            exact(lines,'PT_TERRAIN sameMask=true rollback=true sections=2 shortcut=true command='+live)
+            one(lines, 'PT_TERRAIN_COST pairs=32')
         for label in ('PT_ISOLATION checks=3072','PT_ADAPT checks=1024'):
             rec = fields(one(lines,label))
             require(rec['live']==live and rec['faults']==rec['mismatches']=='0',label)
@@ -267,6 +272,8 @@ def main():
                 require('dev/paralleltick/core/profile/Workload.class' in jar.namelist(), 'Workload missing')
             if number >= 12:
                 require('dev/paralleltick/core/collision/OverlapIndex.class' in jar.namelist(), 'Missing collision/OverlapIndex')
+            if number >= 13:
+                require('dev/paralleltick/core/navigation/TerrainRevision.class' in jar.namelist(), 'Missing navigation/TerrainRevision')
             if number >= 10:
                 require('dev/paralleltick/core/live/SharedWorkers.class' in jar.namelist(), 'Shared pool missing')
             if number >= 9:
