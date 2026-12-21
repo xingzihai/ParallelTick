@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the Mojang control and the three-way Forge crossover sequentially.
+# Run independent official and Forge controls sequentially. Keep the 1.1.0 replay below.
 set -euo pipefail
 if (( $# < 2 || $# > 3 )) || [[ $# == 3 && $3 != --offline ]]; then
     echo 'Usage: bash scripts/release-check.sh SERVER_JAR NEW_DIRECTORY [--offline]' >&2
@@ -12,6 +12,16 @@ test -f "$server"
 for path in "$server" "$out"; do
     case "$path/" in "$root/build/"*|"$root/core/build/"*|"$root/forge-1.20.1/build/"*) echo 'Use a location outside build directories' >&2; exit 2;; esac
 done
+version=$(sed -n 's/^modVersion=//p' "$root/gradle.properties")
+if [[ $version != 1.1.0 ]];then
+    ref=$(realpath "${PT_REFERENCE:?Set PT_REFERENCE to the previous source checkout}")
+    case "$version" in
+        1.1.1) prior=1.1.0 ;;
+        1.2.0) prior=1.1.1 ;;
+        *) echo "Missing previous-version mapping" >&2; exit 2 ;;
+    esac
+    grep -qx "modVersion=$prior" "$ref/gradle.properties" || { echo "Expected $prior" >&2;exit 2; }
+fi
 mkdir -p "$(dirname "$out")"
 mkdir "$out"
 cd "$root"
@@ -23,6 +33,30 @@ if [[ ${3:-} == --offline ]];then flags+=(--offline -x downloadAssets -x extract
 cp forge-1.20.1/build/libs/paralleltick-forge-*.jar "$out/"
 version=$(sed -n 's/^modVersion=//p' gradle.properties)
 archive="$out/results/$version"
+if [[ $version != 1.1.0 ]];then
+    mkdir "$out/raw"
+    python3 -B scripts/scale.py "$out/control" --variants vanilla --server "$server" "${@:3}"
+    python3 -B scripts/roaming.py "$out/roam" --server "$server"
+    cp "$out/control/vanilla.log" "$out/raw/vanilla.log"
+    cp "$out/roam/vanilla.log" "$out/raw/vanilla-roam.log"
+    for name in "$prior" "$version";do
+        source_root=$ref
+        if [[ $name == "$version" ]];then source_root=$root;fi
+        python3 -B scripts/compare-release.py "$out/$name" --forge "$source_root" "${@:3}"
+        python3 -B scripts/compare-release.py "$out/$name-roam" --moving --forge "$source_root" "${@:3}"
+        cp "$out/$name/current.log" "$out/raw/$name.log"
+        cp "$out/$name-roam/current.log" "$out/raw/$name-roam.log"
+    done
+    python3 -B scripts/compare-release.py "$archive" --collect "$out/raw"
+    python3 -B scripts/compare-release.py "$archive" --check
+    for mode in qa deep;do
+        opts=()
+        if [[ $mode == deep ]];then opts+=(-PdeepProfile);fi
+        ./gradlew "${flags[@]}" -PgameTests "${opts[@]}" :forge-1.20.1:runGameTestServer |& tee "$out/$mode.log"
+        grep -q '^PT_ANALYZE .*analysis=done samples=20 ' "$out/$mode.log"
+    done
+    exit 0
+fi
 mkdir -p "$archive"
 if [[ $(uname -s) == Linux ]]; then python3 -B scripts/core-mask.py --record "$archive/topology.json"; fi
 cp -r forge-1.20.1/build/reports/benchmark "$archive/core"

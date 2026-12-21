@@ -6,8 +6,7 @@ extra=()
 if (( $# == 1 ));then extra=("$(realpath "$1")");fi
 cd "$(dirname "$0")/.."
 # Check the actual files used to compile the controls as well as their timing logs.
-current=$(sed -n 's/^modVersion=//p' gradle.properties)
-[[ "$current" == "1.1.0" ]] || { echo 'Unexpected release' >&2; exit 1; }
+current=1.1.0  # Frozen historical evidence, independent of the development version.
 release=17  # Last historical Alpha. The shipping JAR is checked separately below.
 for control in bench/frozen bench/prior; do
     (cd "$control" && sha256sum -c SHA256SUMS)
@@ -135,7 +134,13 @@ fi
 
 data="docs/measurements/$current"
 jar="artifacts/$current/paralleltick-forge-1.20.1-$current.jar"
-if (( ${#extra[@]} == 1 ));then jar="${extra[0]}";fi
+if (( ${#extra[@]} == 1 ));then
+    if [[ ${extra[0]} == *-1.1.0.jar ]];then jar="${extra[0]}"
+    else
+        release_version=$(sed -n 's/^modVersion=//p' gradle.properties)
+        cmp "${extra[0]}" "artifacts/$release_version/paralleltick-forge-1.20.1-$release_version.jar"
+    fi
+fi
 python3 -B scripts/qualify.py "$data" --jar "$jar"
 python3 -B scripts/vanilla_report.py "$data/vanilla"
 python3 -B scripts/paired.py "$data/paired" --check
@@ -168,3 +173,4 @@ python3 -B scripts/check-target-controls.py "$data"
 python3 -B scripts/release_metrics.py --check
 python3 -B scripts/delivery.py --check
 sha256sum -c "artifacts/$current/SHA256SUMS"
+python3 -B scripts/verify-release.py 1.1.1

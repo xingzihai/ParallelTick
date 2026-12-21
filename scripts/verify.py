@@ -59,7 +59,7 @@ def stats(row):
     return dict(item.split('=',1) for item in row.split(',',1)[1].split())
 
 
-def parse(variant, text, tail=None, *, scale=None, scenarios=SCENES):
+def parse(variant, text, tail=None, *, scale=None, scenarios=SCENES, hook_count=None):
     cross = scale == 'cross'
     count = 128 if cross else 1024 if tail else 384
     scenes = scenarios[3:] if tail else scenarios
@@ -70,7 +70,7 @@ def parse(variant, text, tail=None, *, scale=None, scenarios=SCENES):
         sequence = ['alpha3' if mode=='serial' else 'alpha4' for mode in AB]*3
     if scale == 'reverse':
         sequence = ['parallel' if mode=='serial' else 'serial' for mode in sequence]
-    markers = ['All 1 required tests passed', 'PTWORLD,0,0,0', f'PTMODE,{variant},{int(not vanilla)}',
+    markers = ['All 1 required tests passed', 'PTWORLD,0,0,0', f'PTMODE,{variant},{int(not vanilla) if hook_count is None else hook_count}',
                f'PTTAIL,{tail}' if tail else f'PTVILLAGERS,48,{7705 if cross else 7945 if new else 3972}']
     if scale:
         markers.append('PTSCALE,'+scale)

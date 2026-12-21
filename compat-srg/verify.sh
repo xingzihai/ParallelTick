@@ -92,6 +92,8 @@ for variant in "$@";do
   done
   (
     cd "$variant"
+    mkdir config
+    echo "versionCheck = false" > config/fml.toml
     cat > server.properties <<'END'
 level-seed=0
 level-type=minecraft:flat

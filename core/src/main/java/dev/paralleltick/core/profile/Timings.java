@@ -13,7 +13,7 @@ import java.util.function.LongSupplier;
  * calls of the same scope. Never add scope times to estimate wall time.
  */
 public final class Timings {
-    public enum Scope { ENTITY, AI, PUSH, PATH, SENSOR_SORT }
+    public enum Scope { ENTITY, AI, PUSH, PATH, SENSOR_SORT, BRAIN, MEMORY, SENSORS, START_TASKS, RUN_TASKS, MOVE, COLLIDE, POI_READ }
 
     public static final int MAX_TICKS = 72_000;
     private static final int MAX_DEPTH = 128;
@@ -24,6 +24,11 @@ public final class Timings {
     private final long[] durations;
     private final Scope[] stack = new Scope[MAX_DEPTH];
     private final long[] starts = new long[MAX_DEPTH];
+    // Subtract direct children once, including recursion. Commit only balanced ticks.
+    private final long[] children = new long[MAX_DEPTH];
+    private final long[] pending = new long[Scope.values().length];
+    private final long[] own = new long[pending.length];
+    private Scope lastLeader;
     private final Counts[] entityTypes = new Counts[MAX_DEPTH];
     private final Counts[] scopes = new Counts[Scope.values().length];
     private final Map<String, Counts> types = new HashMap<>();
@@ -60,6 +65,7 @@ public final class Timings {
             missingTickEdges++;
             flush(false);
         }
+        Arrays.fill(pending, 0L);
         active = true;
         broken = false;
         depth = 0;
@@ -78,11 +84,28 @@ public final class Timings {
         durations[finished++] = serverNanos >= 0 ? serverNanos : clock.getAsLong() - tickStart;
         // The outer tick is still measured even if its inner instrumentation failed.
         boolean valid = !broken && depth == 0;
+        lastLeader = null;
         if (!valid) invalidScopes++;
+        else {
+            long largest = 0;
+            for (int i = 0; i < own.length; i++) {
+                own[i] += pending[i];
+                if (pending[i] > largest) {
+                    largest = pending[i];
+                    lastLeader = SCOPES[i];
+                }
+            }
+        }
         flush(valid);
         depth = 0;
         active = false;
     }
+
+    private static final Scope[] SCOPES = Scope.values();
+    public long lastNanos() { return finished == 0 ? 0 : durations[finished - 1]; }
+    public Scope lastLeader() { return lastLeader; }
+    public long ownNanos(Scope scope) { return own[scope.ordinal()]; }
+    public int discarded() { return invalidScopes; }
 
     public void enter(Scope scope) { push(scope, null); }
 
@@ -96,6 +119,7 @@ public final class Timings {
         }
         stack[depth] = scope;
         if (scope == Scope.ENTITY) entityTypes[depth] = typeCounts(type);
+        children[depth] = 0;
         starts[depth++] = clock.getAsLong();
     }
 
@@ -106,6 +130,8 @@ public final class Timings {
             return;
         }
         long elapsed = clock.getAsLong() - starts[--depth];
+        pending[scope.ordinal()] += elapsed - children[depth];
+        if (depth > 0) children[depth - 1] += elapsed;
         scopes[scope.ordinal()].add(elapsed);
         if (scope == Scope.ENTITY) entityTypes[depth].add(elapsed);
     }

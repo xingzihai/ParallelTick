@@ -113,6 +113,10 @@ tasks.matching { it.name == 'runGameTestServer' }.configureEach {
         def properties = new File(testWorldDir, "server.properties")
         if (properties.exists()) throw new GradleException("Expected a fresh GameTest directory")
         properties.parentFile.mkdirs()
+        // This throwaway test world should also work entirely offline.
+        def configFile = new File(testWorldDir, "config/fml.toml")
+        configFile.parentFile.mkdirs()
+        configFile.text = "versionCheck = false\n"
         if (testVeto) {
             def fixture = new File(testWorldDir, "world/serverconfig/paralleltick-server.toml")
             fixture.parentFile.mkdirs()

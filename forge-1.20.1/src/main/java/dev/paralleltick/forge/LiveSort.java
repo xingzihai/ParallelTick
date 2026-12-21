@@ -225,6 +225,12 @@ public final class LiveSort {
         return true;
     }
 
+    static dev.paralleltick.core.profile.TickAnalysis.Orders orders() {
+        LiveSort s = LOCAL.get();
+        return s == null || !s.reason.equals("verified") ? null :
+                new dev.paralleltick.core.profile.TickAnalysis.Orders(s.submitted, s.parallel, s.invalid, s.late, s.failures);
+    }
+
     public static String stats() {
         LiveSort s = LOCAL.get();
         if (s == null) return "live=false reason=inactive";

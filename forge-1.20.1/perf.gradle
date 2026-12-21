@@ -26,7 +26,7 @@ def verifyJar = tasks.register('verifyReleaseJar') {
                     jar.getJarEntry(mixins.plugin.replace('.', '/') + '.class') == null)
                 throw new GradleException('Missing startup gate')
             def mappings = parse(mixins.refmap).mappings
-            def expected = ['LevelTickMixin','MobMixin','LivingMixin','PathMixin','SensorMixin',
+            def expected = ['BrainMixin','MotionMixin','StorageMixin','LevelTickMixin','MobMixin','LivingMixin','PathMixin','SensorMixin',
                             'LiveSensorMixin','LiveCartMixin','LiveVitalsMixin']
             if (mixins.mixins != expected) throw new GradleException('Unexpected injection list')
             def sensor = mappings[mixins.package.replace('.', '/') + '/LiveSensorMixin']

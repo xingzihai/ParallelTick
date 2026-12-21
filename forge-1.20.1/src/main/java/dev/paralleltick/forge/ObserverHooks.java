@@ -6,6 +6,7 @@ import dev.paralleltick.core.profile.ShadowVerifier;
 import dev.paralleltick.core.profile.SnapshotCheck;
 import dev.paralleltick.core.profile.SnapshotCheck.Entry;
 import dev.paralleltick.core.profile.SnapshotCheck.Snapshot;
+import dev.paralleltick.core.profile.TickAnalysis;
 import dev.paralleltick.core.profile.Timings;
 import dev.paralleltick.core.profile.Timings.Scope;
 import net.minecraft.server.level.ServerLevel;
@@ -27,15 +28,25 @@ public final class ObserverHooks implements AutoCloseable {
     private static final int MAX_CAPTURES = 4;
     private final long window = WINDOWS.incrementAndGet();
     private final Timings timings;
+    private final boolean deep;
+    private final ServerMetrics metrics;
+    private final TickAnalysis analysis;
+    private TickAnalysis.Sample first;
     private final ShadowVerifier shadow;
     private Capture pending;
     private int depth, captures, skipped, failures, observed, stale;
     private String firstRejection;
     private boolean collecting;
 
-    ObserverHooks(int ticks, int workers, boolean deep) {
+    ObserverHooks(int ticks, int workers, boolean deep) { this(ticks, workers, deep, false); }
+    void endTick(long tickNanos) { endTick(0, tickNanos); }
+
+    ObserverHooks(int ticks, int workers, boolean deep, boolean analyze) {
         timings = new Timings(ticks);
-        shadow = deep ? new ShadowVerifier(workers) : null;
+        this.deep = deep;
+        metrics = analyze ? new ServerMetrics() : null;
+        analysis = analyze ? new TickAnalysis(timings, deep) : null;
+        shadow = deep && !analyze ? new ShadowVerifier(workers) : null;
     }
 
     void beginTick() {
@@ -43,14 +54,16 @@ public final class ObserverHooks implements AutoCloseable {
         reset();
         timings.beginTick();
         collecting = true;
-        if (shadow != null) ACTIVE.set(this);
+        if (metrics != null) first = metrics.sample();
+        if (deep) ACTIVE.set(this);
     }
 
-    void endTick(long tickNanos) {
+    void endTick(int tick, long tickNanos) {
         if (!collecting) return; // The command may have run between START and END.
         collecting = false;
-        if (shadow != null) ACTIVE.remove();
+        if (deep) ACTIVE.remove();
         timings.endTick(tickNanos);
+        if (analysis != null) analysis.record(tick, first, metrics.sample());
         reset();
         if (timings.complete() && shadow != null) shadow.finish();
     }
@@ -63,6 +76,17 @@ public final class ObserverHooks implements AutoCloseable {
 
     boolean done() { return timings.complete() && (shadow == null || shadow.done()); }
 
+    String report(String command) {
+        if (analysis == null) return null;
+        String state = "analysis=" + (done() ? "done" : "running") + " samples=" + timings.ticks() + " ";
+        return state + switch (command) {
+            case "bottleneck" -> analysis.bottleneck();
+            case "efficiency" -> analysis.efficiency();
+            case "slowticks" -> analysis.slowTicks();
+            default -> throw new IllegalArgumentException(command);
+        };
+    }
+
     String summary() {
         String state = "profile=" + (done() ? "done" : timings.complete() ? "draining" : "running");
         if (shadow == null) return state + " " + timings.tickSummary() + " shadow=off";
@@ -73,10 +97,8 @@ public final class ObserverHooks implements AutoCloseable {
     }
 
     @Override public void close() {
-        if (shadow != null) {
-            if (ACTIVE.get() == this) ACTIVE.remove();
-            shadow.close();
-        }
+        if (deep && ACTIVE.get() == this) ACTIVE.remove();
+        if (shadow != null) shadow.close();
         collecting = false;
         reset();
     }
@@ -106,6 +128,7 @@ public final class ObserverHooks implements AutoCloseable {
     public static void before(ServerLevel level, LivingEntity observer, List<LivingEntity> list) {
         ObserverHooks h = ACTIVE.get();
         if (h == null) return;
+        if (h.shadow == null) { h.timings.enter(Scope.SENSOR_SORT); return; }
         h.observed++;
         try {
             if (++h.depth != 1 || h.captures >= MAX_CAPTURES || list == null
@@ -126,6 +149,7 @@ public final class ObserverHooks implements AutoCloseable {
         ObserverHooks h = ACTIVE.get();
         if (h == null) return;
         h.timings.exit(Scope.SENSOR_SORT);
+        if (h.shadow == null) return;
         if (h.depth <= 0) { h.failures++; return; }
         if (--h.depth != 0 || h.pending == null) return;
         Capture frame = h.pending;

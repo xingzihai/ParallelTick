@@ -16,18 +16,24 @@ COUNT = 80
 SCENE = 'villagers'
 
 
-def prepare(base, vanilla):
+def prepare(base, vanilla, solo=None):
     benchmark=base/'forge-1.20.1/src/benchmark/java/dev/paralleltick/benchmark'
     shutil.copyfile(ROOT/'bench/Roaming.java',benchmark/'Roaming.java')
     series=benchmark/'TickSeries.java'
-    if not vanilla:
+    if solo:
+        require(not vanilla and re.fullmatch(r'1\.\d+\.\d+',solo),'Bad solo version')
+        replace(series,'PTSCALE,current','PTSCALE,roam-'+solo)
+        replace(series,'pre = 2;', 'pre = 1;')
+        replace(series,'{"serial","parallel","serial","parallel","parallel","serial","parallel","serial","serial","parallel"}',
+                '{'+','.join(['"parallel"']*7)+'}')
+    elif not vanilla:
         adapt(base)
         replace(series,'PTSCALE,paired18','PTSCALE,roam18')
     else:
         replace(series,'PTSCALE,vanilla','PTSCALE,roam-vanilla')
         replace(series,'variant,variant,variant,variant,variant','variant,variant,variant,variant,variant,variant,variant')
     replace(series,'{"villagers", "fixed", "churn", "crowd", "turn256", "turn384", "turn512"}','{"villagers"}')
-    replace(series,'N = 384, W = 128' if vanilla else 'N = 128, W = 32',f'N = {N}, W = 40')
+    replace(series,'N = 384, W = 128' if vanilla or solo else 'N = 128, W = 32',f'N = {N}, W = 40')
     replace(series,'640 : 1920','640 : 640')
     replace(series,'void verify(String scene);','void verify(String scene);\n        void inspect(boolean begin,int n);')
     replace(series,'fixture.counters(name,true);','fixture.inspect(true,N); fixture.counters(name,true);')
@@ -116,7 +122,7 @@ def prepare_soak(base):
     replace(series,'mode = modes[block];','mode = "release";')
 
 
-def read(file, vanilla, continuous=False):
+def read(file, vanilla, continuous=False, solo=None):
     raw=normalize(file,(SCENE,))
     rows=iter(raw.splitlines())
     def take(prefix):
@@ -125,9 +131,9 @@ def read(file, vanilla, continuous=False):
         return s
     require(take('PTMODE,')==('PTMODE,vanilla,0' if vanilla else 'PTMODE,current,5'),'Wrong hooks')
     require(take('PTWORLD,')=='PTWORLD,0,0,0','Wrong world')
-    require(take('PTSCALE,')==('PTSCALE,continuous18' if continuous else 'PTSCALE,roam-vanilla' if vanilla else 'PTSCALE,roam18'),'Wrong fixture')
+    require(take('PTSCALE,')==('PTSCALE,roam-'+solo if solo else 'PTSCALE,continuous18' if continuous else 'PTSCALE,roam-vanilla' if vanilla else 'PTSCALE,roam18'),'Wrong fixture')
     groups=[]
-    schedule=['release']*SOAK_WINDOWS if continuous else ['vanilla']*6 if vanilla else sequence(18)
+    schedule=['parallel']*6 if solo else ['release']*SOAK_WINDOWS if continuous else ['vanilla']*6 if vanilla else sequence(18)
     previous=None
     for index,mode in enumerate(schedule):
         if not vanilla:

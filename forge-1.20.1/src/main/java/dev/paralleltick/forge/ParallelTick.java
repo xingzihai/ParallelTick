@@ -110,7 +110,7 @@ public final class ParallelTick {
             // Forge 47 writes tickTimes before posting the END event.
             int tick = server.getTickCount();
             long[] times = server.tickTimes;
-            profile.endTick(times.length == 100 && tick >= 0 ? times[tick % 100] : -1);
+            profile.endTick(tick, times.length == 100 && tick >= 0 ? times[tick % 100] : -1);
         }
     }
 
@@ -149,6 +149,14 @@ public final class ParallelTick {
                         .then(Commands.argument("ticks", IntegerArgumentType.integer(20, 1200))
                                 .executes(ctx -> workload(ctx.getSource(),
                                         IntegerArgumentType.getInteger(ctx, "ticks")))))
+                .then(Commands.literal("analyze")
+                        .executes(ctx -> beginProfile(ctx.getSource(), 200, true))
+                        .then(Commands.argument("ticks", IntegerArgumentType.integer(20, 1200))
+                                .executes(ctx -> beginProfile(ctx.getSource(),
+                                        IntegerArgumentType.getInteger(ctx, "ticks"), true))))
+                .then(Commands.literal("bottleneck").executes(ctx -> report(ctx.getSource(), "bottleneck")))
+                .then(Commands.literal("efficiency").executes(ctx -> report(ctx.getSource(), "efficiency")))
+                .then(Commands.literal("slowticks").executes(ctx -> report(ctx.getSource(), "slowticks")))
                 .then(Commands.literal("profile")
                         .executes(ctx -> profile(ctx.getSource(), 100))
                         .then(Commands.argument("ticks", IntegerArgumentType.integer(20, 1200))
@@ -222,7 +230,21 @@ public final class ParallelTick {
                 && (profile == null || profile.done());
     }
 
+    private int report(CommandSourceStack source, String command) {
+        var server = source.getServer();
+        if (!server.isSameThread()) return failure(source, "仅限服务端主线程。");
+        ObserverHooks window = profiles.get(server);
+        String result = window == null ? null : window.report(command);
+        if (result == null) return failure(source, "请先运行 /paralleltick analyze 200。");
+        source.sendSuccess(() -> Component.literal("ParallelTick | " + result), false);
+        return 1;
+    }
+
     private int profile(CommandSourceStack source, int ticks) {
+        return beginProfile(source, ticks, false);
+    }
+
+    private int beginProfile(CommandSourceStack source, int ticks, boolean analyze) {
         if (boxes.busy(source.getServer()) || routes.busy(source.getServer())) return failure(source, "已有空间诊断正在运行。");
         var server = source.getServer();
         var session = sessions.get(server);
@@ -232,7 +254,13 @@ public final class ParallelTick {
         if (LiveSort.measuring() || session.busy() || (previous != null && !previous.done())) return failure(source, "已有诊断正在运行。");
         if (previous != null) previous.close();
         boolean deep = ProfileGate.DEEP && session.observationAllowed();
-        profiles.put(server, new ObserverHooks(ticks, Math.min(8, session.workers().size()), deep));
+        profiles.put(server, new ObserverHooks(ticks, Math.min(8, session.workers().size()), deep, analyze));
+        if (analyze) {
+            String info = deep ? "含分项计时，独占时间只扣除已观测子调用。" : "仅记录整刻和计数器。";
+            source.sendSuccess(() -> Component.literal("ParallelTick | analysis=running 从下一刻起采集 " + ticks
+                    + " 刻。" + info + " 用 /paralleltick bottleneck、efficiency、slowticks 查看。"), false);
+            return 1;
+        }
         source.sendSuccess(() -> Component.literal((deep ? "深度对照" : "整刻耗时") + "，从下一刻起计时 " + ticks
                 + " 刻，包含诊断开销。用 /paralleltick status 查看结果。"), false);
         return 1;
