@@ -92,11 +92,8 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--check', action='store_true')
     args = ap.parse_args()
-    version = next(line.split('=')[1] for line in (ROOT/'gradle.properties').read_text().splitlines()
-                   if line.startswith('modVersion='))
-    n = int(version.rsplit('.',1)[1])
-    require(n >= 10, 'Expected at least Alpha 10')
-    n = min(n, 14)  # Historical phase-two results stay frozen.
+    # Phase two ends at Alpha 14, independently of the current release suffix.
+    n = 14
     notes = ROOT/'docs'/'Phase2.md'
     text = notes.read_text(encoding='utf-8')
     require(text.count(OPEN) == text.count(CLOSE) == 1 and text.index(OPEN)<text.index(CLOSE), 'Markers')

@@ -15,6 +15,10 @@ def profile(base, path):
     replace(series,'{"serial","parallel","serial","parallel","parallel","serial","parallel","serial","serial","parallel"}',
             '{"parallel","parallel","parallel","parallel","parallel","parallel"}')
     replace(series,'pre = 2;', 'pre = 1;')
+    configure(forge,path)
+
+
+def configure(forge,path):
     settings = path/'trace.jfc'
     subprocess.run(['jfr','configure','--input','profile.jfc','jdk.ExecutionSample#period=2ms',
                     '--output',settings],check=True)
@@ -36,8 +40,22 @@ if __name__=='__main__':
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('out',type=Path)
     ap.add_argument('--offline',action='store_true')
+    ap.add_argument('--roaming',action='store_true',help='Profile the autonomous two-chunk trial separately')
     ap.add_argument('--reduce',action='store_true')
     args=ap.parse_args()
-    if not args.reduce:
-        run(args,'trace',lambda b:profile(b,args.out.resolve()))
-    export(args.out)
+    if args.roaming:
+        import roaming
+        def prepare(base):
+            roaming.prepare_soak(base)
+            configure(base/'forge-1.20.1',args.out.resolve())
+        if not args.reduce:
+            run(args,'paired',prepare)
+        text=roaming.endurance(args.out/'paired.log')
+        (args.out/'continuous.log').write_text(text)
+        counts=subprocess.check_output(['java',ROOT/'bench/TickSamples.java',args.out/'run.jfr','--roaming'],text=True)
+        (args.out/'samples.csv').write_text(counts)
+        print(counts,end='')
+    else:
+        if not args.reduce:
+            run(args,'trace',lambda b:profile(b,args.out.resolve()))
+        export(args.out)

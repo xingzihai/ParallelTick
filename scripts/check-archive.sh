@@ -7,12 +7,12 @@ if (( $# == 1 ));then extra=("$(realpath "$1")");fi
 cd "$(dirname "$0")/.."
 # Check the actual files used to compile the controls as well as their timing logs.
 current=$(sed -n 's/^modVersion=//p' gradle.properties)
-[[ "$current" =~ ^1\.1\.0-alpha\.([5-9]|1[0-7])$ ]] || { echo 'Unsupported modVersion' >&2; exit 1; }
-release=${current##*.}
+[[ "$current" == "1.1.0" ]] || { echo 'Unexpected release' >&2; exit 1; }
+release=17  # Last historical Alpha. The shipping JAR is checked separately below.
 for control in bench/frozen bench/prior; do
     (cd "$control" && sha256sum -c SHA256SUMS)
 done
-for (( n=3; n<release; n++ )); do
+for (( n=3; n<=release; n++ )); do
     control="bench/prior/a$n"
     (cd "$control" && sha256sum -c SHA256SUMS)
 done
@@ -40,7 +40,6 @@ for (( n=5; n<=release; n++ )); do
     version="1.1.0-alpha.$n"
     folder="docs/measurements/$version"
     jar="artifacts/$version/paralleltick-forge-1.20.1-$version.jar"
-    if [[ $version == "$current" && ${#extra[@]} == 1 ]]; then jar="${extra[0]}"; fi
     grep -qx "PTSCALE,paired$n" "$folder/paired/paired.log"
     python3 -B scripts/vanilla_report.py "$folder/vanilla"
     python3 -B scripts/paired.py "$folder/paired" --check
@@ -133,3 +132,39 @@ if (( release >= 17 )); then
     python3 -B scripts/target_chart.py "$data" --check
     python3 -B scripts/check-target-controls.py "$data"
 fi
+
+data="docs/measurements/$current"
+jar="artifacts/$current/paralleltick-forge-1.20.1-$current.jar"
+if (( ${#extra[@]} == 1 ));then jar="${extra[0]}";fi
+python3 -B scripts/qualify.py "$data" --jar "$jar"
+python3 -B scripts/vanilla_report.py "$data/vanilla"
+python3 -B scripts/paired.py "$data/paired" --check
+for r in 1 2; do
+    python3 -B scripts/paired.py "$data/r$r" --rotation "$r" --check
+done
+python3 -B scripts/balanced.py --version 18 --check
+python3 -B scripts/single-control.py "$data/single" --check
+python3 -B scripts/single-control.py "$data/density-single" --density --check
+python3 -B scripts/density.py "$data/density" --check
+python3 -B scripts/density.py "$data/reverse" --reverse --check
+python3 -B scripts/roaming.py "$data/roaming" --check
+python3 -B scripts/roaming.py "$data/profile/continuous.log" --endurance
+python3 -B scripts/piglin.py "$data/piglins" --check
+python3 -B scripts/sense_report.py "$data" --check
+python3 -B scripts/sense_audit.py "$data/sense-audit.log" --check
+python3 -B scripts/worker-scale.py "$data/workers" --check
+python3 -B scripts/core-mask.py --check "$data"
+for trial in sweep sweep2 sweep3;do python3 -B scripts/core-sweep.py "$data/$trial" --check;done
+bash scripts/budget-matrix.sh | cmp - "$data/budget.csv"
+python3 -B scripts/check-overlap.py "$data/overlap"
+python3 -B scripts/check-route.py "$data/routes"
+python3 -B scripts/check-index.py "$data/index"
+for arm in qa off detailed no-sense;do
+    python3 -B scripts/check-terrain.py "$data/terrain" --game "$data/checks/$arm.txt"
+done
+python3 -B scripts/target.py "$data" --check
+python3 -B scripts/target_chart.py "$data" --check
+python3 -B scripts/check-target-controls.py "$data"
+python3 -B scripts/release_metrics.py --check
+python3 -B scripts/delivery.py --check
+sha256sum -c "artifacts/$current/SHA256SUMS"

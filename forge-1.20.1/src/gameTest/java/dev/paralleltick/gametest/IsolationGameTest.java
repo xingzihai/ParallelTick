@@ -44,6 +44,7 @@ public final class IsolationGameTest {
         private boolean previousAB;
         private int checks, abBackoff, cWhileSkipped;
         private long probeJobs;
+        private boolean staleProbe;
         private String baseline;
 
         Trial(GameTestHelper test) {
@@ -120,10 +121,14 @@ public final class IsolationGameTest {
             // only to an A/B frame, never to a previous C submission.
             check(a, 0);
             String first = LiveSort.stats();
-            if (previousAB && counter(first, "policyBackoff") > counter(before, "policyBackoff")) abBackoff++;
+            if (previousAB && counter(first, "policyBackoff") > counter(before, "policyBackoff")) {
+                abBackoff++;
+                if (counter(first, "stalePauses") > counter(before, "stalePauses")) staleProbe = true;
+            }
             if (!stale && abBackoff > 0 && counter(first, "policyProbe") > counter(before, "policyProbe")) {
                 probeJobs = counter(first, "submitted") - counter(before, "submitted");
-                test.assertTrue(probeJobs == 12, "Probe must select twelve peers from A after identity filtering");
+                test.assertTrue(probeJobs == 12 || (staleProbe && probeJobs == 8),
+                        "Unexpected probe after identity filtering");
             }
 
             if (stale) for (int i = 1; i < OBSERVERS; i++) a.move(i, tick);
@@ -163,7 +168,7 @@ public final class IsolationGameTest {
                     String after = LiveSort.stats();
                     test.assertTrue(checks == TICKS * OBSERVERS * 3 && counter(after, "faults") == 0, after);
                     if (baseline.contains("policy=adaptive")) {
-                        test.assertTrue(abBackoff > 0 && probeJobs == 12 && cWhileSkipped > 0,
+                        test.assertTrue(abBackoff > 0 && (probeJobs == 12 || (staleProbe && probeJobs == 8)) && cWhileSkipped > 0,
                                 "Isolation failed backoff=" + abBackoff + " probeJobs=" + probeJobs
                                         + " cWhileSkipped=" + cWhileSkipped + " " + after);
                     } else {
@@ -172,7 +177,7 @@ public final class IsolationGameTest {
                     }
                     System.out.println("PT_ISOLATION checks=" + checks + " live=" + after.contains("live=true")
                             + " abBackoff=" + abBackoff + " probeJobs=" + probeJobs
-                            + " cWhileSkipped=" + cWhileSkipped + " faults=0 mismatches=0");
+                            + " staleProbe=" + staleProbe + " cWhileSkipped=" + cWhileSkipped + " faults=0 mismatches=0");
                     cleanup();
                     test.succeed();
                 }

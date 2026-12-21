@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Pair equal window positions across three independent JVM rotations, never drop stalls."""
 import argparse
+from paired import generation, current_arm
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from balanced import LABELS, SCENES, arms, parse, require
@@ -8,8 +9,8 @@ from verify import write
 
 
 def report(folder):
-    version=int(folder.name.rsplit('.',1)[1])
-    require(version==17,'Expected Alpha 17')
+    version=generation(folder.name)
+    require(version in (17,18),'Expected Alpha 17 or release')
     old,now,local=arms(version)
     groups={}
     for rotation,name in enumerate(('paired','r1','r2')):

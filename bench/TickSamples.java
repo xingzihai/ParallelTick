@@ -13,6 +13,13 @@ public class TickSamples {
                 "EntitySection.getEntities","ClassInstanceMultiMap.iterator","NearestLivingEntitySensor.doTick",
                 "SynchedEntityData.get","Brain.tick","LiveSort.apply","TickSeries$Replay.step"})
             counts.put(key,0);
+        boolean roaming = args.length == 2 && args[1].equals("--roaming");
+        if (roaming) {
+            for (String key : new String[]{"ServerLevel.tickNonPassenger","Villager.tick","LivingEntity.aiStep",
+                    "Villager.customServerAiStep","Mob.serverAiStep","PathNavigation.tick","PathFinder.findPath",
+                    "Entity.move","LivingEntity.travel","Sensor.tick","LiveSort.nearby"})
+                counts.put(key,0);
+        }
         String healthProbe = "NearestLivingEntitySensor.doTick+LivingEntity.isAlive+SynchedEntityData.get";
         counts.put(healthProbe,0);
         int total = 0;
@@ -34,7 +41,10 @@ public class TickSamples {
                 for (String name:names) counts.computeIfPresent(name,(k,n)->n+1);
             }
         }
-        if (total < 100 || counts.get("TickSeries$Replay.step")==0) throw new AssertionError("No replay profile");
+        if (total < 100 || (roaming
+                ? counts.get("TickSeries$Replay.step")!=0 || counts.get("Brain.tick")==0
+                : counts.get("TickSeries$Replay.step")==0))
+            throw new AssertionError("Wrong workload in profile");
         System.out.println("method,inclusive_samples,total");
         for (var entry:counts.entrySet()) System.out.println(entry.getKey()+","+entry.getValue()+","+total);
     }

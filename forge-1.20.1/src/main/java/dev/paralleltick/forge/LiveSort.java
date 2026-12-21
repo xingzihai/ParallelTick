@@ -9,6 +9,9 @@ import dev.paralleltick.core.live.SortCosts;
 import dev.paralleltick.core.live.DispatchPolicy;
 import dev.paralleltick.core.live.PredictionPool;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.level.entity.EntityTypeTest;
+import net.minecraft.world.phys.AABB;
+import java.util.function.Predicate;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.animal.Cat;
@@ -61,7 +64,8 @@ public final class LiveSort {
     private PredictionPool.Layout learned;
     private static final boolean SENSE_OFF = Boolean.getBoolean("paralleltick.disableSense");
     private final LiveSense sense = new LiveSense();
-    private long sharedFrames, netherOrders, cartQueries;
+    private long sharedFrames, netherOrders, cartQueries, sizedQueries, changedSizes, stalePauses;
+    private int invalidInWave;
     private long applied, submitted, fallback, rejected, dropped, bypass, failures;
     private long reused, direct, parallel, parallelRepairs, batches, late, invalid, cooldowns;
     private long fullChanges, localOnly, smallGroups;
@@ -191,11 +195,25 @@ public final class LiveSort {
         return shared == null ? 0 : shared.backgroundLanes();
     }
 
-    public static java.util.function.Predicate<? super LivingEntity> senseFilter(
-            ServerLevel level, LivingEntity observer, java.util.function.Predicate<? super LivingEntity> original) {
+    /**
+     * Only change the initial capacity of this query's newly allocated result.
+     * The unbounded typed query is the same overload used by Level in Forge 47.4.10.
+     * The previous size cannot limit traversal. Every Brain keeps its own fresh list.
+     */
+    public static List<LivingEntity> nearby(ServerLevel level, LivingEntity observer, AABB bounds,
+                                          Predicate<? super LivingEntity> original, int lastSize) {
         LiveSort s = LOCAL.get();
-        if (SENSE_OFF || s == null || !s.enabled() || s.inside || s.server != level.getServer()) return original;
-        return s.sense.filter(level, observer, original);
+        if (SENSE_OFF || s == null || !s.enabled() || s.inside || s.server != level.getServer()
+                || level.getClass() != ServerLevel.class)
+            return level.getEntitiesOfClass(LivingEntity.class, bounds, original);
+        var filter = s.sense.filter(level, observer, original);
+        if (filter == original || lastSize < 16 || lastSize > Prediction.LIMIT)
+            return level.getEntitiesOfClass(LivingEntity.class, bounds, filter);
+        var result = new ArrayList<LivingEntity>(lastSize);
+        level.getEntities(EntityTypeTest.forClass(LivingEntity.class), bounds, filter, result);
+        s.sizedQueries++;
+        if (result.size() != lastSize) s.changedSizes++;
+        return result;
     }
 
     /** Only the active, owner-thread session can narrow the ArmorStand call site. */
@@ -223,6 +241,7 @@ public final class LiveSort {
                 + " batches=" + s.batches + " late=" + s.late + " invalid=" + s.invalid
                 + " sharedFrames=" + s.sharedFrames + " netherOrders=" + s.netherOrders
                 + " partitionRanks=" + s.work.partitions() + " cartQueries=" + s.cartQueries + s.sense.stats()
+                + " sizedQueries=" + s.sizedQueries + " changedSizes=" + s.changedSizes + " stalePauses=" + s.stalePauses
                 + " cooldowns=" + s.cooldowns + " maxContributors=" + s.maxContributors
                 + " completed=" + (s.pool == null ? 0 : s.pool.completed())
                 + " " + s.feedback() + " " + s.costs.stats()
@@ -281,7 +300,8 @@ public final class LiveSort {
             policyFullUsed += fullUsed;
             int interval = active.valuableCadence(count, fullUsed);
             if (interval != 0) budget.valuedOrder(lastTick, interval);
-            switch (active.finish(lastTick, count, fullUsed)) {
+            switch (active.finish(lastTick, count, fullUsed, invalidInWave)) {
+                case STALE -> { cooldowns++; policyBackoff++; stalePauses++; }
                 case BACKOFF -> { cooldowns++; policyBackoff++; }
                 case RESUME -> policyResume++;
                 case CONTINUE -> { }
@@ -294,7 +314,7 @@ public final class LiveSort {
             targets[i] = null;
             jobs[i] = null;
         }
-        count = fullUsed = distinct = 0;
+        count = fullUsed = distinct = invalidInWave = 0;
     }
 
     // Keep the long candidate loops separate from scheduling and feedback.
@@ -391,7 +411,7 @@ public final class LiveSort {
                 if (job != null) {
                     job.abandon();
                     if (order == null) late++;
-                    else invalid++;
+                    else { invalid++; invalidInWave++; }
                     // Relearn when a peer left the group, even if no permutation
                     // could be produced. Never retain live candidate references.
                     staleLayout = order != null || job.missing();

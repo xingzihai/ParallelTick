@@ -1,0 +1,9 @@
+variant baseline checks 3
+PT_SELECTION excluded=create:generateTests namespace=paralleltick
+PT_TRACE ticks=100 count=64 move=30 replace=60 overlap=80 orderHash=526cf3e05aaa1785
+PT_COMPAT mods=create@6.0.8,ferritecore@6.0.1,flywheel@1.0.5,forge@47.4.10,minecraft@1.20.1,mixinextras@0.4.1,modernfix@5.28.14+mc1.20.1,ponder@1.0.91,ptlab@1.0.0,twilightforest@4.3.2508
+PT_ANIMAL entity=twilightforest:deer tick=20 found=true
+PT_CREATE motor=16.0 shaft=16.0 tick=20
+PT_CREATE shaft=0.0 tick=40
+PT_REDSTONE ticks=40 hopper=0 barrel=4 transferTicks=9,17,25,37 pistonExtendedAt8=true pistonRetractedAt16=true
+verified

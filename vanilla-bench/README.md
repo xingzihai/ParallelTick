@@ -174,3 +174,22 @@ taskset -c "$mask" bash scripts/release-check.sh /path/to/server.jar results/ten
 ```
 
 也可以给第一条命令附加 `--socket 1` 指定插槽。进程绑核不保证独占核心。工具只能核对操作系统报告的拓扑，虚拟机中的核心编号不证明宿主机的物理布局。保留固定套件的 JVM 处理器数和双排序线程配置，另用线程档位实验观察扩大工作线程上限的影响。对照中的单路原版仍另行绑定到一个逻辑 CPU。额外的 `topology.json` 只记录允许的处理器编号、插槽、核心及虚拟化标记，不保存整份系统信息。
+
+## 1.1.0 的移动村民与连续运行
+
+`bench/Roaming.java` 在每个计时窗口前后逐一检查 80 名村民。活动范围所在的两个区块保持加载，石台宽 24 格、深 16 格，外围有三格高的围墙。保留原版重力、移动速度和自然感知。每组计时六窗，每窗 160 刻。Forge 的三种模式依次轮换窗口位置。每个位置的两端各读取一次坐标，报告净水平位移至少一格和首尾位于不同区块的次数。每次查询的范围、目标数量和路径可以不同。
+
+以下命令在仓库根目录运行。`server.jar` 指单独提供的 1.20.1 官方服务端。已缓存依赖时可在 Forge 和采样命令末尾追加 `--offline`。请使用新的输出目录。
+
+```bash
+python3 -B scripts/roaming.py results/mobile --server /path/to/server.jar
+python3 -B scripts/roaming.py results/mobile --forge
+python3 -B scripts/roaming.py results/mobile --create results/checked
+python3 -B scripts/roaming.py results/checked --check
+python3 -B scripts/tick-profile.py results/mobile-profile --roaming
+python3 -B scripts/roaming.py results/mobile-profile/continuous.log --endurance
+```
+
+采样进程只运行本版默认设置，首次预热后继续使用同一会话。每个窗口前另有 40 刻预热，75 窗共计时 12,000 刻。保留全部窗口，单独记录主线程的 JFR 调用栈分布。采样数据不混入速度对照，不把测试服务器的模拟刻折算成长时间多人在线证据。
+
+同进程 Alpha 17 对照使用 `bench/prior/a17` 中冻结的旧排序和策略、原有感知过滤器和原版列表分配。旧版与本版共用没有改动的存活标记类和同步更新注入。感知器的整数提示字段随共同的混入存在，旧版不使用该提示。两个版本的基准和可分发包均分开核对。原始档案号 18 表示正式版，标签为 `release`，纯排序核数实验沿用 `a18` 标记。

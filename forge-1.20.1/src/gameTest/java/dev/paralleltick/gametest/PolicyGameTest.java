@@ -116,7 +116,8 @@ public final class PolicyGameTest {
                     // Queue pressure may prevent a batch. Keep invalidating until the first backoff.
                     recovering = adaptive ? delta(stats, "policyBackoff") > 0 : tick >= 4;
                     if (adaptive && recovering) {
-                        test.assertTrue(delta(stats, "batches") >= 3, "Premature backoff");
+                        test.assertTrue(delta(stats, "batches") >= 3 || (delta(stats, "stalePauses") > 0
+                                && delta(stats, "invalid") >= 4), "Unexplained early backoff");
                         test.assertTrue(delta(stats, "invalid") + delta(stats, "late") > 0, "No stale result rejected");
                     }
                 }

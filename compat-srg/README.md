@@ -9,9 +9,9 @@
 ```bash
 ./gradlew clean build
 ./gradlew -PgameTests :forge-1.20.1:runGameTestServer
-bash compat-srg/verify.sh forge-1.20.1/build/libs/paralleltick-forge-1.20.1-1.1.0-alpha.17.jar \
+bash compat-srg/verify.sh forge-1.20.1/build/libs/paralleltick-forge-1.20.1-1.1.0.jar \
     /path/to/local/mods results/srg01 \
-    active off deep separate baseline previous pack create twilightforest modernfix ferritecore
+    active pack off deep separate baseline create twilightforest modernfix ferritecore
 ```
 
 只测不需要外部模组的场景时，可以把第二个参数设为 `.`，最后只指定 `active off deep separate`。结果目录必须尚不存在。运行过程中每个场景会在结果目录内分别创建全新世界和独立的 mods 目录，记录 `run.log`、`checksums.txt`、`measurements.txt`。不要将测试生成的 JAR 用于日常游玩。
@@ -45,3 +45,9 @@ bash compat-srg/verify.sh forge-1.20.1/build/libs/paralleltick-forge-1.20.1-1.1.
 ### Alpha 17 的同步数据验证
 
 在第 100 刻完成原有的轨迹记录后，连续追加三次查询，分别检查目标仍存活、生命值归零和恢复时的候选身份与排序。原有的 100 刻摘要不计入这些追加查询。重映射 JAR 在纯 Forge 下必须出现实际复用和足量的重新读取，未验证的整合包必须保持所有存活优化计数为零。测试代码只进入测试环境。
+
+## 1.1.0 的成品验收
+
+上面的十组配置对应 [本版记录](../docs/measurements/1.1.0/checks)。启用和关闭实时功能时使用追加测试类的副本并逐个核对原条目，其余安装组把原始 JAR 和测试模组分开加载。单独的扩展测试模组也会触发清单保护。四个第三方模组分别验证启停和组合加载，组合另设不装 ParallelTick 的基线。1.1.0 的 `active` 组要求 103 次查询中 102 次使用初始容量提示，实际大小改变两次。其余安装组不允许报告优化计数。
+
+这些配置检验生产映射、启停和限定轨迹。原有服务端、真实登录、多人模组同步和存档迁移仍需分别验收。

@@ -53,6 +53,10 @@ if [[ $(uname -s) == Linux ]]; then
     python3 -B scripts/single-control.py "$archive/density-single" --density --check
     python3 -B scripts/target.py "$archive" > "$archive/Target.md"
 fi
+python3 -B scripts/roaming.py "$out/roaming" --server "$server"
+python3 -B scripts/roaming.py "$out/roaming" --forge "${@:3}"
+python3 -B scripts/roaming.py "$out/roaming" --create "$archive/roaming"
+python3 -B scripts/roaming.py "$archive/roaming" --check
 python3 -B scripts/piglin.py "$out/piglins" "${@:3}"
 python3 -B scripts/piglin.py "$out/piglins" --create "$archive/piglins"
 python3 -B scripts/piglin.py "$archive/piglins" --check
@@ -111,5 +115,7 @@ for mode in qa off detailed no-sense;do
     sensing=$dispatch
     if [[ $mode == no-sense ]];then sensing=false; fi
     grep -q "^PT_SENSE live=$sensing checks=15 .*replaced=1 mismatches=0" "$out/$mode.log"
-    grep -q "All 20 required tests passed" "$out/$mode.log"
+    grep -q "^PT_GROWTH checks=9 max=514 riding=true crossed=true empty=true .*mismatches=0" "$out/$mode.log"
+    grep -q "^PT_LISTS checks=15 .*retained=true" "$out/$mode.log"
+    grep -q "All 21 required tests passed" "$out/$mode.log"
 done

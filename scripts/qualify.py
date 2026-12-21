@@ -5,9 +5,11 @@ from pathlib import Path
 import re
 from zipfile import ZipFile
 
+from paired import generation
 from verify import check_extras, check_jar, digest, require
 
 FILES = ('build', 'qa', 'off', 'active', 'pack', 'client', 'client-off')
+EXTRA_SRG = ('off','deep','separate','baseline','create','twilightforest','modernfix','ferritecore')
 CLOSED = 'ParallelTick L4 session closed'
 SAVED = 'All dimensions are saved'
 REDSTONE = ('PT_REDSTONE ticks=40 hopper=0 barrel=4 transferTicks=9,17,25,37 '
@@ -37,6 +39,9 @@ def extract(raw, clients, number):
         results[key] = lines
     for key in ('active', 'pack'):
         results[key] = read(raw / 'srg' / key / 'measurements.txt')
+    if number>=18:
+        for key in EXTRA_SRG:
+            results['srg-'+key] = read(raw / 'srg' / key / 'measurements.txt')
     for arm, key in [('on', 'client'), ('off', 'client-off')]:
         lines = []
         for row in read(clients / f'a{number}-{arm}' / 'summary.txt'):
@@ -74,7 +79,7 @@ def status(line, enabled, version, reason='jvm-off', detailed=False):
     require(int(data['applied']) == sum(int(data[k]) for k in ('direct', 'reused', 'parallelUsed')),
             'Inconsistent call breakdown')
     sampling = enabled and (version.endswith('.5') or detailed)
-    if int(version.rsplit('.', 1)[1]) >= 6:
+    if generation(version) >= 6:
         require(int(data['policyWaves'])<=int(data['batches'])<=int(data['policyWaves'])+1, 'Wave accounting')
         require(0<=int(data['policyFullUsed'])<=int(data['parallelUsed']), 'Full sort accounting')
         require(0<=int(data['policySamples'])<=int(data['batches']), 'Timing accounting')
@@ -111,6 +116,8 @@ def check_build(lines, number):
     if number >= 15:
         suites += ('DistancePartition',)
         exact(lines,'PT_PARTITIONS checks=5790 used=1925 skew=true ieee=true ties=true')
+    if number>=18:
+        exact(lines,'StaleWaveTest passed cases=4218 cadence=1,20 wrap=true resume=true')
     for name in suites:
         one(lines, name + 'Test passed')
     for task in ('performanceCheck', 'orderPerformanceCheck', 'probePerformanceCheck'):
@@ -146,9 +153,9 @@ def check_natural(lines, enabled):
 def check_server(lines, enabled, version, detailed=False, sense_off=False):
     live = str(enabled).lower()
     one(lines, 'BUILD SUCCESSFUL')
-    if int(version.rsplit('.', 1)[1]) >= 6:
-        n = int(version.rsplit('.', 1)[1])
-        one(lines, f'All {8 + min(n, 9) + int(n >= 15) + int(n >= 16) + int(n >= 17)} required tests passed')
+    if generation(version) >= 6:
+        n = generation(version)
+        one(lines, f'All {8 + min(n, 9) + int(n >= 15) + int(n >= 16) + int(n >= 17) + int(n >= 18)} required tests passed')
         if n >= 7:
             workload = fields(one(lines, f'PT_WORKLOAD live={live} checks=320'))
             require(workload['workload']=='done' and workload['ticks']=='24/24'
@@ -189,6 +196,12 @@ def check_server(lines, enabled, version, detailed=False, sense_off=False):
                     and ((int(sense['hits'])>800 and int(sense['reads'])>=140 and sense['fresh']=='70'
                           and sense['other']=='2') if sensing else
                          all(sense[k]=='0' for k in ('hits','reads','fresh','other'))),'Stale sense result')
+        if n>=18:
+            exact(lines,'PT_GROWTH checks=9 max=514 riding=true crossed=true empty=true '
+                  +('sized=5 changed=2' if sensing else 'sized=0 changed=0')+' mismatches=0')
+            lists=fields(one(lines,'PT_LISTS checks=15'))
+            require(lists['retained']=='true' and (int(lists['sized'])==14 and int(lists['changed'])>0
+                    if sensing else lists['sized']==lists['changed']=='0'),'List capacity or memory retention')
         if n >= 16:
             carts = fields(one(lines,'PT_CART live='+live))
             require(carts['checks']=='32' and int(carts['indexed'])==32*int(enabled)
@@ -212,7 +225,8 @@ def check_server(lines, enabled, version, detailed=False, sense_off=False):
             rec = fields(one(lines,label))
             require(rec['live']==live and rec['faults']==rec['mismatches']=='0',label)
             if label.startswith('PT_ISOLATION'):
-                require(int(rec['probeJobs'])==(12 if enabled else 0), 'Probe size')
+                sizes=(8,12) if n>=18 and rec['staleProbe']=='true' else (12,)
+                require(int(rec['probeJobs']) in (sizes if enabled else (0,)), 'Probe size')
                 keys=['abBackoff','cWhileSkipped']
             else:
                 keys=['policyBackoff','policySkip','policyProbe','policyResume']
@@ -229,7 +243,7 @@ def check_server(lines, enabled, version, detailed=False, sense_off=False):
           'PT_BATCH workers=2 batches=6 accepted=2 stale=4 queries=768 mismatches=0')
     status(one(lines, 'PT_LIVE calls=73'), enabled, version, detailed=detailed)
     wave = status(one(lines, 'PT_WAVE checks=640 replacements=8'), enabled, version, detailed=detailed)
-    if int(version.rsplit('.',1)[1])>=17:
+    if generation(version)>=17:
         require((int(wave['senseHits'])>0) if enabled and not sense_off else
                 all(wave[k]=='0' for k in ('senseQueries','senseHits','senseReads','senseOther')),
                 'Unexpected sensor reuse in wave')
@@ -255,7 +269,7 @@ def check_client(lines, enabled, version):
     require(int(sensors['verified']) >= 352 and int(sensors['parallelUsed']) == used,
             'Incomplete client checks')
     if enabled:
-        key = 'policySamples' if int(version.rsplit('.', 1)[1]) >= 6 else 'costSamples'
+        key = 'policySamples' if generation(version) >= 6 else 'costSamples'
         require(int(sensors[key]) > 0, 'Missing integrated cost samples')
 
 
@@ -264,12 +278,15 @@ def check_srg(lines, active, version, sha, entries):
           f'artifact paralleltick-forge-1.20.1-{version}.jar {sha}', REDSTONE, 'verified',
           'PT_TRACE ticks=100 count=64 move=30 replace=60 overlap=80 orderHash=526cf3e05aaa1785')
     lab = status(one(lines, 'PT_LABSTATUS'), active, version, 'unverified-mods')
-    if int(version.rsplit('.',1)[1]) >= 16:
+    if generation(version) >= 16:
         require((int(lab['cartQueries'])>0) if active else lab['cartQueries']=='0','Cart index gate')
-    if int(version.rsplit('.',1)[1])>=17:
+    if generation(version)>=17:
         require((int(lab['senseHits'])>=190 and int(lab['senseReads'])>=6402)
                 if active else all(lab[k]=='0' for k in ('senseQueries','senseHits','senseReads','senseOther')),
                 'Production sensor guard')
+    if version=='1.1.0':
+        require((lab['sizedQueries'],lab['changedSizes'])==(('102','2') if active else ('0','0')),
+                'Production list counters')
     if active:
         overlay = f'ORIGINAL {sha} unchanged entries {entries} test entries'
         require(int(one(lines, overlay).split()[-1]) > 0 and int(lab['applied']) > 0
@@ -283,19 +300,54 @@ def check_srg(lines, active, version, sha, entries):
                 'Unexpected compatibility pack')
 
 
+def check_extended(records, jar, version):
+    """Check portable SRG proofs even when the launcher and the private test worlds are gone."""
+    mods={'create':'6.0.8','twilightforest':'4.3.2508','modernfix':'5.28.14+mc1.20.1','ferritecore':'6.0.1'}
+    artifact=f'artifact paralleltick-forge-1.20.1-{version}.jar {digest(jar)}'
+    trace='PT_TRACE ticks=100 count=64 move=30 replace=60 overlap=80 orderHash=526cf3e05aaa1785'
+    for case in EXTRA_SRG:
+        lines=records['srg-'+case]
+        count=2 if case=='off' else 3 if case=='baseline' else 6
+        exact(lines,f'variant {case} checks {count}',REDSTONE,trace,'verified')
+        if case!='baseline':
+            exact(lines,artifact)
+            reason={'off':'jvm-off','deep':'deep-profile'}.get(case,'unverified-mods')
+            lab=status(one(lines,'PT_LABSTATUS'),False,version,reason)
+            require(all(lab[k]=='0' for k in ('cartQueries','sizedQueries','changedSizes','senseQueries','senseHits',
+                                               'senseReads','senseOther','stalePauses')), 'Optimized work after veto')
+            if case!='off':
+                for key in ('PT_PROFILE','PT_EXPIRY','PT_DENSE'):
+                    require('profile=done' in one(lines,key),'Incomplete profile')
+            if case=='deep':
+                require(lab['detail']=='deep' and 'matched=20 ' in one(lines,'PT_DENSE'), 'Missing detailed profile')
+        else:
+            require(not any(s.startswith(('PT_LABSTATUS','artifact ')) for s in lines),'Mod leaked into baseline')
+        if case=='off':
+            continue
+        inventory=set(fields(one(lines,'PT_COMPAT'))['mods'].split(','))
+        require({'ptlab@1.0.0','minecraft@1.20.1','forge@47.4.10'}<=inventory, 'Wrong test inventory')
+        require(('paralleltick@'+version in inventory)==(case!='baseline'), 'Wrong lab release')
+        for name,ver in mods.items():
+            require((name+'@'+ver in inventory)==(case in (name,'baseline')), 'Wrong companion mod '+name)
+        mob='twilightforest:deer' if case in ('baseline','twilightforest') else 'minecraft:cow'
+        exact(lines,f'PT_ANIMAL entity={mob} tick=20 found=true')
+        if case in ('baseline','create'):
+            exact(lines,'PT_CREATE motor=16.0 shaft=16.0 tick=20','PT_CREATE shaft=0.0 tick=40')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('folder', type=Path, help='Archive directory named 1.1.0-alpha.4 through 1.1.0-alpha.17')
+    parser.add_argument('folder', type=Path, help='Archive directory named 1.1.0 or Alpha 4 through 17')
     parser.add_argument('--jar', type=Path, required=True)
     parser.add_argument('--collect', type=Path, help='Raw build.log, qa.log, off.log and srg/ directory')
     parser.add_argument('--clients', type=Path, help='Parent of aN-on and aN-off directories')
     args = parser.parse_args()
     version = args.folder.name
-    if not re.fullmatch(r'1\.1\.0-alpha\.(?:[4-9]|1[0-7])', version):
-        parser.error('Expected an Alpha 4 through 17 archive directory')
+    if version!='1.1.0' and not re.fullmatch(r'1\.1\.0-alpha\.(?:[4-9]|1[0-7])', version):
+        parser.error('Expected a 1.1.0 or Alpha 4 through 17 archive directory')
     if bool(args.collect) != bool(args.clients):
         parser.error('Use --collect and --clients together')
-    number = int(version.rsplit('.', 1)[1])
+    number = generation(version)
     check_jar(args.jar, args.folder / 'core', version)
     if number == 4:
         require(not args.collect, 'Alpha 4 archive is read-only')
@@ -306,6 +358,8 @@ def main():
             records = extract(args.collect, args.clients, number)
         else:
             keys = FILES + (('detailed',) if number>=6 else ()) + (('no-sense',) if number>=17 else ())
+            if number>=18:
+                keys += tuple('srg-'+case for case in EXTRA_SRG)
             records = {key: read(checks / (key + '.txt')) for key in keys}
         check_build(records['build'], number)
         with ZipFile(args.jar) as jar:
@@ -338,6 +392,8 @@ def main():
             check_server(records['qa' if enabled else 'off'], enabled, version)
             check_client(records['client' if enabled else 'client-off'], enabled, version)
             check_srg(records['active' if enabled else 'pack'], enabled, version, digest(args.jar), entries)
+        if number>=18:
+            check_extended(records,args.jar,version)
         if args.collect:
             # Publish only fully verified markers; never replace an earlier test run.
             checks.mkdir(exist_ok=False)

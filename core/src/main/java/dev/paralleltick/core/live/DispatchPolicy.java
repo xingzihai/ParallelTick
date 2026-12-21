@@ -17,7 +17,7 @@ public final class DispatchPolicy {
         return g;
     }
 
-    public enum Event { CONTINUE, BACKOFF, RESUME }
+    public enum Event { CONTINUE, BACKOFF, RESUME, STALE }
 
     public static final class Bucket {
         // In Alpha 15 even ~5-12x aggregate local rank time per launch
@@ -28,7 +28,7 @@ public final class DispatchPolicy {
         private int strikes, delay, pausedAt, observations;
         private long launch, local;
         private int sampleIn, lastSkip;
-        private boolean hasSkipped;
+        private boolean hasSkipped, stale;
 
         private Bucket(int cadence) { this.cadence = cadence; }
 
@@ -61,7 +61,7 @@ public final class DispatchPolicy {
         /** Unsigned difference handles an int tick counter crossing its sign bit. */
         public int allowance(int now) {
             if (delay == 0) return PredictionPool.MAX_JOBS;
-            return Integer.compareUnsigned(now - pausedAt, delay * cadence) < 0 ? 0 : 12;
+            return Integer.compareUnsigned(now - pausedAt, delay * cadence) < 0 ? 0 : (stale ? 8 : 12);
         }
 
         // If the first consumer keeps getting ahead of the worker, leave
@@ -104,23 +104,38 @@ public final class DispatchPolicy {
 
         /** Count only accepted full sorts. Cheap repairs cannot justify expensive speculation. */
         public Event finish(int tick, int sent, int full) {
-            if (sent <= 0 || sent > PredictionPool.MAX_JOBS || full < 0 || full > sent)
+            return finish(tick, sent, full, 0);
+        }
+
+        /**
+         * A completed permutation rejected against current keys proves a stale prediction.
+         * A late, missing, abandoned or cheap result is not evidence of a changing world.
+         * Shorten the first trial only when at least half the wave failed validation and
+         * no full sort paid off. Keep the ordinary three-strike policy for all other waves.
+         */
+        public Event finish(int tick, int sent, int full, int invalid) {
+            if (sent <= 0 || sent > PredictionPool.MAX_JOBS || full < 0 || full > sent
+                    || invalid < 0 || invalid > sent - full)
                 throw new IllegalArgumentException("Invalid cohort feedback");
+            boolean churn = sent >= 8 && full == 0 && 2 * invalid >= sent;
             // Require headroom over snapshot + submission. A probe has a smaller population,
             // so use it to retest adoption, then learn fresh costs on the next full waves.
             boolean weak = full * 2 < sent || (delay == 0 && observations >= 3 && local * full < HEADROOM * launch);
             if (weak) {
-                if (delay != 0 || ++strikes >= 3) {
+                if (churn || delay != 0 || ++strikes >= 3) {
+                    stale |= churn;
                     delay = delay == 0 ? 4 : Math.min(64, delay * 2);
+                    if (stale) delay = Math.max(8, delay);
                     pausedAt = tick;
                     hits = misses = localPrefix = 0;
                     strikes = observations = 0;
-                    return Event.BACKOFF;
+                    return churn ? Event.STALE : Event.BACKOFF;
                 }
             } else {
                 strikes = 0;
                 if (delay != 0) {
                     delay = observations = 0;
+                    stale = false;
                     return Event.RESUME;
                 }
             }

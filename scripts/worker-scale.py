@@ -8,6 +8,7 @@ import statistics
 from tempfile import TemporaryDirectory
 
 from scale import replace, run
+from paired import generation
 from verify import normalize, require, stats, write
 
 # Six-position balanced crossover. Every pair of limits occurs once as immediate
@@ -25,7 +26,7 @@ def stage(base):
     replace(forge/'benchmark.gradle','-XX:ActiveProcessorCount=4',f'-XX:ActiveProcessorCount={cpus}')
     replace(bench/'forge/BenchControl.java','mode.equals("serial") ? 0 : 2', 'Integer.parseInt(mode)')
     series=bench/'benchmark/TickSeries.java'
-    replace(series,'PTSCALE,workers"', 'PTSCALE,workers17,"+Runtime.getRuntime().availableProcessors()')
+    replace(series,'PTSCALE,workers"', 'PTSCALE,workers18,"+Runtime.getRuntime().availableProcessors()')
     replace(series,'{"villagers", "fixed", "churn", "crowd", "turn256", "turn384", "turn512"}',
             '{"turn256","turn384","turn512"}')
     replace(series,'{"serial","parallel","serial","parallel","parallel","serial","parallel","serial","serial","parallel"}',
@@ -44,10 +45,10 @@ def compute(folder,dest):
     loader=take('PTMODE,')
     require(take('PTWORLD,')=='PTWORLD,0,0,0','Wrong runtime')
     marker=take('PTSCALE,').split(',')
-    require(marker[:2] in (['PTSCALE','workers16'],['PTSCALE','workers17']) and len(marker)==3 and int(marker[2])>0,'Processor count')
-    require(loader==('PTMODE,current,5' if marker[1]=='workers17' else 'PTMODE,current,1'),'Worker hook inventory')
-    if folder.parent.name.startswith('1.1.0-alpha.'):
-        require(marker[1]=='workers'+folder.parent.name.rsplit('.',1)[1], 'Wrong worker version')
+    require(marker[:2] in (['PTSCALE','workers16'],['PTSCALE','workers17'],['PTSCALE','workers18']) and len(marker)==3 and int(marker[2])>0,'Processor count')
+    require(loader==('PTMODE,current,5' if marker[1] in ('workers17','workers18') else 'PTMODE,current,1'),'Worker hook inventory')
+    if folder.parent.name.startswith('1.1.0'):
+        require(marker[1]=='workers'+str(generation(folder.parent.name)), 'Wrong worker version')
     samples=[]
     for scene in SCENES:
         width=int(scene[4:])
@@ -67,10 +68,12 @@ def compute(folder,dest):
                         and state['policy']==('adaptive' if limit else 'serial'), 'Worker budget')
             def diff(k):
                 return int(after[k])-int(before[k])
-            if marker[1]=='workers17':
+            if marker[1] in ('workers17','workers18'):
                 require(diff('senseQueries')==N*32 and diff('senseReads')==N*(width+1) and
                         diff('senseHits')+diff('senseReads')==N*width*32 and diff('senseOther')==0,
                         'Worker query coverage')
+            if marker[1]=='workers18':
+                require(diff('sizedQueries')==N*32 and diff('changedSizes')==0,'Worker query hints')
             used,sent,contributors=diff('parallelUsed'),diff('submitted'),int(after['maxContributors'])
             require(0<=used<=sent and 0<=contributors<=threads and
                     diff('cartQueries')==N*(width-31) and diff('applied')==N*32 and

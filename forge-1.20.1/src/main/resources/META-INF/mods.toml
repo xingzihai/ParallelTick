@@ -7,7 +7,7 @@ modId="paralleltick"
 version="${modVersion}"
 displayName="ParallelTick"
 displayTest="IGNORE_SERVER_VERSION"
-description='''Validated asynchronous distance ordering for vanilla villager sensors, with L4 diagnostics and conservative mod compatibility.'''
+description='''Verified nearby-entity queries and asynchronous distance ordering for villagers and piglins, armor stand cart lookup, and L4 diagnostics. Unverified mod sets retain vanilla simulation.'''
 
 [[dependencies.paralleltick]]
 modId="forge"

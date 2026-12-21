@@ -39,6 +39,7 @@ public final class SenseGameTest {
         private Villager first, second;
         private int checks;
         private boolean visible;
+        private List<LivingEntity> previous, saved;
 
         Scenario(GameTestHelper test) {
             this.test = test;
@@ -65,6 +66,10 @@ public final class SenseGameTest {
             super.doTick(level, observer);
             var actual = observer.getBrain().getMemory(MemoryModuleType.NEAREST_LIVING_ENTITIES).orElseThrow();
             test.assertTrue(actual.size()==expected.size(), "Membership mismatch at "+checks);
+            test.assertTrue(actual != previous && (previous == null || previous.equals(saved)),
+                    "Query reused or changed a previous memory");
+            previous = actual;
+            saved = List.copyOf(actual);
             for (int i=0;i<actual.size();i++)
                 test.assertTrue(actual.get(i)==expected.get(i), "Order mismatch at "+checks+"/"+i);
             checks++;
@@ -136,6 +141,9 @@ public final class SenseGameTest {
                 test.assertTrue(delta(before,after,"senseQueries")==(live?checks:0) && checks==15, after);
                 test.assertTrue(live ? hits>800 && reads>=140 && fresh==70 && other==2
                         : hits==0 && reads==0 && other==0, after);
+                long sized = delta(before,after,"sizedQueries"), changed = delta(before,after,"changedSizes");
+                test.assertTrue(live ? sized == checks-1 && changed > 0 : sized == 0 && changed == 0, after);
+                System.out.println("PT_LISTS checks="+checks+" sized="+sized+" changed="+changed+" retained=true");
                 System.out.println("PT_SENSE live="+live+" checks="+checks+" hits="+hits+" reads="+reads
                         +" fresh="+fresh+" other="+other+" replaced=1 mismatches=0");
                 test.succeed();

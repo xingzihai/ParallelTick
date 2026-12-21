@@ -12,7 +12,7 @@ from verify import FIELDS, check_snapshot, normalize, require, stats, write
 # Every mode occurs twice in each position. No adjacent modes are identical.
 ORDERS = ('ABC', 'BCA', 'CAB', 'ACB', 'CBA', 'BAC')
 N, WARM = 128, 32
-RELEASE = r'([5-9]|1[0-7])'
+RELEASE = r'([5-9]|1[0-8])'
 CONTROL = """
     private static boolean previous;
 
@@ -30,6 +30,15 @@ CONTROL = """
         return previous ? EarlierSort.cartIndex(level) : LiveSort.cartIndex(level);
     }
 
+    public static java.util.List<net.minecraft.world.entity.LivingEntity> nearby(
+            net.minecraft.server.level.ServerLevel level, net.minecraft.world.entity.LivingEntity observer,
+            net.minecraft.world.phys.AABB bounds, java.util.function.Predicate<? super net.minecraft.world.entity.LivingEntity> original,
+            int lastSize) {
+        if (previous) return level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, bounds,
+                EarlierSort.senseFilter(level, observer, original));
+        return LiveSort.nearby(level, observer, bounds, original, lastSize);
+    }
+
     public static String stats() {
         return previous ? EarlierSort.stats() : LiveSort.stats();
     }
@@ -43,8 +52,21 @@ CONTROL = """
 """
 
 
+# Archive schema 18 is the 1.1.0 release, not another Alpha.
+def generation(name):
+    if name=='1.1.0':
+        return 18
+    match=re.fullmatch(r'1\.1\.0-alpha\.([4-9]|1[0-7])',name)
+    require(match is not None, 'Unknown archive '+name)
+    return int(match[1])
+
+
+def current_arm(version):
+    return 'release' if version==18 else 'alpha'+str(version)
+
+
 def arms(version):
-    return ('alpha'+str(version-1), 'alpha'+str(version), 'unsampled' if version==5 else 'serial')
+    return ('alpha'+str(version-1), current_arm(version), 'unsampled' if version==5 else 'serial')
 
 
 def sequence(version, rotation=0):
@@ -84,9 +106,10 @@ def previous(version):
 
 def adapt(base, rotation=0):
     prop = (base/'gradle.properties').read_text()
-    version = re.findall(r'^modVersion=1\.1\.0-alpha\.'+RELEASE+'$',prop,re.M)
-    require(len(version)==1,'Expected Alpha 5 through 17')
-    v = int(version[0])
+    version = re.findall(r'^modVersion=(.+)$',prop,re.M)
+    require(len(version)==1, 'Expected one modVersion')
+    v = generation(version[0])
+    require(v==18,'Current benchmark fixture is for 1.1.0')
     src = base/'forge-1.20.1/src'
     main = src/'main/java/dev/paralleltick/forge'
     bench = src/'benchmark/java/dev/paralleltick'
@@ -106,6 +129,7 @@ def adapt(base, rotation=0):
     ctrl.write_text(ctrl.read_text().split('    public static void reset(')[0]+CONTROL.replace('@OLD@',arms(v)[0]))
     replace(main/'mixin/LiveCartMixin.java','LiveSort.cartIndex(',
             'dev.paralleltick.forge.BenchControl.cartIndex(')
+    replace(main/'mixin/LiveSensorMixin.java','LiveSort.nearby(','dev.paralleltick.forge.BenchControl.nearby(')
     replace(main/'mixin/LiveSensorMixin.java','LiveSort.apply(','dev.paralleltick.forge.BenchControl.apply(')
     replace(bench/'benchmark/ForgeFixture.java','LiveSort.stats()','BenchControl.stats()')
     p = bench/'benchmark/TickSeries.java'
@@ -256,6 +280,15 @@ def parse(text, rotation=0):
                             count['senseReads']+count['senseHits']==calls*width,where+' query coverage')
                     if scene!='villagers':
                         require(count['senseReads']==(width+1)*N,where+' missed refresh or duplicate reads')
+            if version==18:
+                if mode=='alpha17':
+                    require('sizedQueries' not in after and 'stalePauses' not in after,where+' release leaked')
+                else:
+                    sized,changed,stale=[int(after[k])-int(before[k]) for k in
+                                           ('sizedQueries','changedSizes','stalePauses')]
+                    require(0<=changed<=sized<=calls and stale>=0,where+' bad query hints')
+                    if scene!='villagers':
+                        require(sized==calls and changed==0,where+' missing capacity hints')
             ticks = timings('PTNS')
             if scene!='villagers':
                 metrics['steps'] = timings('PTSTEPS')
@@ -306,8 +339,8 @@ def compute(folder,dest,rotation=0):
                 require(r['localLeads']==0, 'Local prefix outside eligible group')
     for directory in (folder, dest):
         release = re.fullmatch(r'1\.1\.0-alpha\.(\d+)', directory.parent.name)
-        if release:
-            require(int(release[1]) == version, 'Archive directory and benchmark version differ')
+        if release or directory.parent.name=='1.1.0':
+            require(generation(directory.parent.name) == version, 'Archive directory and benchmark version differ')
     old,current,control = arms(version)
     windows = [dict(window=r['window'],**summarize([r])) for r in rows]
     totals,pairs = [],[]

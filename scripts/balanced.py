@@ -2,6 +2,7 @@
 """Validate all three label rotations and aggregate every measured game tick."""
 from pathlib import Path
 import argparse
+from paired import generation
 from paired import parse, summarize, arms
 from phase_two import comp, table, raw_ns, change, SCENES, LABELS, samples, require, ROOT
 
@@ -83,25 +84,27 @@ def render(root, prefix, target):
                           '分母是两组主线程平均值之差，容易受测量波动影响，不能据此换算 TPS。'])
     lines.extend(['','原版仍是单独进程，测试用例与 Forge 的窗口安排不同。跨进程差异不能完全消除。'
                   '轮换主要改善上版与同版串行对照的公平性。','',CLOSE])
-    return '\n'.join(lines)
+    result = '\n'.join(lines)
+    return result.replace('Alpha 18','1.1.0').replace('α18','1.1.0') if target==18 else result
 
 
 if __name__ == '__main__':
     ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--version',type=int,choices=(14,15,16,17),default=14)
+    ap.add_argument('--version',type=int,choices=(14,15,16,17,18),default=14)
     action=ap.add_mutually_exclusive_group()
     action.add_argument('--check',action='store_true')
     action.add_argument('--data',type=Path,help='Print a standalone report from a versioned results directory')
     args=ap.parse_args()
     if args.data:
-        version = int(args.data.name.rsplit('.',1)[-1])
-        require(version in (14,15,16,17), 'Unsupported results directory')
+        version = generation(args.data.name)
+        require(version in (14,15,16,17,18), 'Unsupported results directory')
         print(render(args.data,'',version))
         raise SystemExit(0)
-    notes=ROOT/'docs'/('Phase2.md' if args.version==14 else f'Alpha{args.version}.md')
+    notes=ROOT/'docs'/('Release-1.1.0.md' if args.version==18 else 'Phase2.md' if args.version==14 else f'Alpha{args.version}.md')
     text=notes.read_text(encoding='utf-8')
     require(text.count(OPEN)==text.count(CLOSE)==1 and text.index(OPEN)<text.index(CLOSE),'Missing markers')
-    expected=text.split(OPEN)[0]+render(comp(args.version),f'measurements/1.1.0-alpha.{args.version}/',args.version)+text.split(CLOSE)[1]
+    folder=ROOT/'docs/measurements/1.1.0' if args.version==18 else comp(args.version)
+    expected=text.split(OPEN)[0]+render(folder,f'measurements/{folder.name}/',args.version)+text.split(CLOSE)[1]
     if args.check:
         require(text==expected,'Rotated benchmark differs')
     else:

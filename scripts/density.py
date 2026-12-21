@@ -7,7 +7,7 @@ import shutil
 import statistics
 from tempfile import TemporaryDirectory
 
-from paired import adapt
+from paired import adapt, current_arm, generation
 from scale import ROOT, replace, run
 from verify import normalize, require, stats, write
 
@@ -89,13 +89,13 @@ def parse(text,vanilla,reverse=False):
     if reverse:
         sequence='BAABBAABBAAB'
     marker=take('PTSCALE,')
-    version=17 if not vanilla and marker.startswith('PTSCALE,density17,') else 16
+    version=18 if not vanilla and marker.startswith('PTSCALE,density18,') else 17 if not vanilla and marker.startswith('PTSCALE,density17,') else 16
     require(loader==('PTMODE,vanilla,0' if vanilla else f'PTMODE,current,{5 if version>=17 else 1}'), 'Wrong loader')
     require(marker==f'PTSCALE,density{version},'+('V' if vanilla else 'BA' if reverse else 'AB')+sequence,'Wrong schedule')
     data=[]
     for name,count in zip(SCENES,SIZES):
         for w,arm in enumerate(sequence):
-            mode = {'V':'vanilla','A':f'alpha{version-1}','B':f'alpha{version}'}[arm]
+            mode = {'V':'vanilla','A':f'alpha{version-1}','B':current_arm(version)}[arm]
             if not vanilla:
                 before = stats(take('PTBEFORE,'))
             cost = take('PTCOST,').split(',')
@@ -110,7 +110,7 @@ def parse(text,vanilla,reverse=False):
                     require(state['live']=='true' and state['reason']=='verified' and state['faults']=='0' and
                             state['submitted']=='0' and state['applied']=='0', 'Unexpected session')
                 if version>=17:
-                    require(('senseQueries' in after)==(arm=='B') and after.get('senseQueries','0')=='0',
+                    require(('senseQueries' in after)==(version==18 or arm=='B') and after.get('senseQueries','0')=='0',
                             'Incorrect sense arm in stand-only test')
                 if arm=='B' or version>=17:
                     require(int(after['cartQueries'])-int(before['cartQueries'])==count*SAMPLES, 'Index count')
@@ -140,18 +140,21 @@ def single(folder,dest):
 def compute(folder,dest,reverse=False):
     if reverse:
         text=normalize(folder/'paired.log',SCENES)
-        require('PTSCALE,density17,BA' in text,'Unexpected reverse control')
-        return summarize(dest,parse(text,False,True),{'paired':text},('alpha16','alpha17'))
+        version=18 if 'PTSCALE,density18,BA' in text else 17
+        require(f'PTSCALE,density{version},BA' in text,'Unexpected reverse control')
+        if folder.parent.name.startswith('1.1.0'):
+            require(generation(folder.parent.name)==version,'Wrong reverse archive')
+        return summarize(dest,parse(text,False,True),{'paired':text},(f'alpha{version-1}',current_arm(version)))
     data=[]
     logs={}
     for mode in ('vanilla','paired'):
         text = normalize(folder/(mode+'.log'),SCENES)
         data.extend(parse(text,mode=='vanilla'))
         logs[mode]=text
-    version=17 if 'PTSCALE,density17,' in logs['paired'] else 16
-    if folder.parent.name.startswith('1.1.0-alpha.'):
-        require(folder.parent.name==f'1.1.0-alpha.{version}', 'Wrong density control')
-    summarize(dest,data,logs,('vanilla',f'alpha{version-1}',f'alpha{version}'))
+    version=18 if 'PTSCALE,density18,' in logs['paired'] else 17 if 'PTSCALE,density17,' in logs['paired'] else 16
+    if folder.parent.name.startswith('1.1.0'):
+        require(generation(folder.parent.name)==version, 'Wrong density control')
+    summarize(dest,data,logs,('vanilla',f'alpha{version-1}',current_arm(version)))
 
 
 def summarize(dest,data,logs,modes):

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Time budget toward 7x on fixed scenes. Never mix in the separate density ladder."""
 import argparse
+from paired import generation, current_arm
 import csv
 from fractions import Fraction
 from pathlib import Path
@@ -13,7 +14,7 @@ OPEN,CLOSE='<!-- target -->','<!-- end target -->'
 
 
 def measurements(folder):
-    version=int(folder.name.rsplit('.',1)[1])
+    version=generation(folder.name)
     previous,current,serial=arms(version)
     rows=[]
     for i,dirname in enumerate(('paired','r1','r2')):
@@ -40,7 +41,7 @@ def measurements(folder):
 
 
 def goal(folder):
-    version=int(folder.name.rsplit('.',1)[1])
+    version=generation(folder.name)
     previous,current,serial=arms(version)
     ms=measurements(folder)
     lines=[OPEN,'','## 七倍目标的进度','',
@@ -89,7 +90,7 @@ def density_groups(folder):
 
 
 def ladder(folder):
-    version=int(folder.name.rsplit('.',1)[1])
+    version=generation(folder.name)
     rows=density_groups(folder)
     with (folder/'density-single/summary.csv').open(newline='') as f:
         single=list(csv.DictReader(f))
@@ -107,7 +108,7 @@ def ladder(folder):
            '| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |']
     for i,count in enumerate(SIZES):
         a,b,c=rows[3*i:3*i+3]
-        require([r['mode'] for r in (a,b,c)]==['vanilla',f'alpha{version-1}',f'alpha{version}'] and
+        require([r['mode'] for r in (a,b,c)]==['vanilla',f'alpha{version-1}',current_arm(version)] and
                 all(int(r['count'])==count for r in (a,b,c)) and a['n']=='288' and b['n']==c['n']==('288' if version==16 else '576'), 'Mismatched density rows')
         m=single[i]
         require(m['mode']=='vanilla' and int(m['count'])==count and m['n']=='288','Wrong pinned density row')
@@ -127,7 +128,7 @@ def ladder(folder):
                 for r in csv.DictReader(f):
                     groups[name,int(r['count']),r['mode']]=int(r['total_ns'])
         for n in SIZES:
-            values=[groups[name,n,m] for name in ('density','reverse') for m in ('alpha16','alpha17')]
+            values=[groups[name,n,m] for name in ('density','reverse') for m in (f'alpha{version-1}',current_arm(version))]
             delta=100*((values[1]+values[3])/(values[0]+values[2])-1)
             lines.append(f'| {n:,} | '+' | '.join(f'{ns/288e6:.3f}' for ns in values)+f' | {delta:+.1f}% |')
     return lines+['',CLOSE]
@@ -140,10 +141,12 @@ if __name__=='__main__':
     action.add_argument('--check',action='store_true')
     action.add_argument('--update',action='store_true')
     args=parser.parse_args()
-    require(args.folder.name in ('1.1.0-alpha.16','1.1.0-alpha.17'),'Expected Alpha 16 or 17')
+    require(args.folder.name in ('1.1.0-alpha.16','1.1.0-alpha.17','1.1.0'),'Unsupported performance archive')
     section='\n'.join(goal(args.folder)+ladder(args.folder))
+    if args.folder.name=='1.1.0':
+        section=section.replace('α18','1.1.0').replace('第一轮密度测试出现回退后，增加了反向复测。','按预定计划进行两次位置互换。')
     if args.check or args.update:
-        notes=ROOT/'docs'/('Alpha'+args.folder.name.rsplit('.',1)[1]+'.md')
+        notes=ROOT/'docs'/('Release-1.1.0.md' if args.folder.name=='1.1.0' else 'Alpha'+args.folder.name.rsplit('.',1)[1]+'.md')
         doc=notes.read_text()
         require(doc.count(OPEN)==doc.count(CLOSE)==1 and doc.index(OPEN)<doc.index(CLOSE),'Report markers')
         updated=doc.split(OPEN)[0]+section+doc.split(CLOSE)[1]

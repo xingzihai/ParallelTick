@@ -65,6 +65,33 @@ def check(folder):
             (root/'workers.log').write_text(change(log,before,after))
             reject(reason,workers,root,root/'candidate')
     print('Rejected five invalid performance controls')
+    if folder.name=='1.1.0':
+        from paired import parse as paired_parse
+        from roaming import read as read_roaming
+        from sense_audit import verify as audit
+        text=(folder/'paired/paired.log').read_text()
+        reject('Missing or unexpected hooks',paired_parse,change(text,'PTMODE,current,5','PTMODE,current,1'))
+        reject('villagers/0/alpha17 release leaked',paired_parse,
+                change(text,'PTAFTER,live=true', 'PTAFTER,live=true sizedQueries=0'))
+        reject('fixed/0/alpha17 missed refresh or duplicate reads',paired_parse,
+                change(text,'senseHits=788480 senseReads=25600','senseHits=788479 senseReads=25601'))
+        reject('fixed/1/release missing capacity hints',paired_parse,
+                change(text,'sizedQueries=5120 ','sizedQueries=5119 '))
+        with TemporaryDirectory() as tmp:
+            file=Path(tmp)/'trial.log'
+            file.write_text(change((folder/'sense-audit.log').read_text(),'PTREPLAY,sense,128,4096,','PTREPLAY,sense,128,4095,'))
+            reject('Missing audit scenarios',audit,file)
+            file.write_text(change((folder/'roaming/paired.log').read_text(),'PTREPLAY,roam,80,12800,','PTREPLAY,roam,80,12799,'))
+            reject('Entity tick coverage',read_roaming,file,False)
+            soak=(folder/'profile/continuous.log').read_text()
+            # Reset a session at the second window while keeping the window's own deltas.
+            pieces=soak.split('PTBEFORE,')
+            pieces[2]=pieces[1]
+            # Keep the correct window number so the counter continuity check has to reject it.
+            pieces[2]=pieces[2].replace('PTCOST,villagers,0,','PTCOST,villagers,1,')
+            file.write_text('PTBEFORE,'.join(pieces))
+            reject('Session reset during endurance run',read_roaming,file,False,True)
+        print('Rejected seven invalid release controls')
     if folder.name=='1.1.0-alpha.17':
         check_sense(folder)
 

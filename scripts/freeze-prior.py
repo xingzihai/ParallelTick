@@ -54,13 +54,13 @@ def freeze(version, rev, verify_only):
     require(all((target/name).read_bytes()==content for name,content in sources.items()),
             f'{target} does not match {commit}')
     if not verify_only:
-        props.write_bytes(data.replace(marker, f'modVersion=1.1.0-alpha.{version}'.encode()))
+        props.write_bytes(data.replace(marker, (b"modVersion=1.1.0" if version==18 else f"modVersion=1.1.0-alpha.{version}".encode())))
     print(f'Alpha {old} frozen ranking sources match {commit}')
 
 
 if __name__=='__main__':
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument('version', type=int, choices=range(10,18), help='Next Alpha version')
+    cli.add_argument('version', type=int, choices=range(10,19), help='Next Alpha version')
     cli.add_argument('--rev', default='HEAD', help='Previous release commit')
     cli.add_argument('--verify-only', action='store_true', help='Verify an existing snapshot without editing files')
     args = cli.parse_args()
