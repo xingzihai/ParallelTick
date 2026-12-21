@@ -129,7 +129,8 @@ def read(file, vanilla, continuous=False, solo=None):
         s=next(rows,'')
         require(s.startswith(prefix),f'Expected {prefix}, got {s[:70]}')
         return s
-    require(take('PTMODE,')==('PTMODE,vanilla,0' if vanilla else 'PTMODE,current,5'),'Wrong hooks')
+    hooks = 6 if solo and not solo.startswith('1.1.') else 5
+    require(take('PTMODE,')==('PTMODE,vanilla,0' if vanilla else f'PTMODE,current,{hooks}'),'Wrong hooks')
     require(take('PTWORLD,')=='PTWORLD,0,0,0','Wrong world')
     require(take('PTSCALE,')==('PTSCALE,roam-'+solo if solo else 'PTSCALE,continuous18' if continuous else 'PTSCALE,roam-vanilla' if vanilla else 'PTSCALE,roam18'),'Wrong fixture')
     groups=[]

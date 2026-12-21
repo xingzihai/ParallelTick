@@ -9,7 +9,7 @@ import tempfile
 
 import roaming
 import scale
-from verify import normalize, parse, require, write
+from verify import normalize, parse, require, stats, write
 
 VERSIONS = {'1.1.1':'1.1.0', '1.2.0':'1.1.1', '1.3.0':'1.2.0'}
 
@@ -36,10 +36,11 @@ def stage(root, output, offline, moving):
     scale.run(Namespace(out=output, offline=offline), 'current', prepare)
 
 
-def fixed(path, vanilla):
+def fixed(path, name):
+    vanilla = name == "vanilla"
     text = normalize(path, scale.SCENES)
     label = 'vanilla' if vanilla else 'current'
-    rows = parse(label, text, scale=label, scenarios=scale.SCENES, hook_count=0 if vanilla else 5)
+    rows = parse(label, text, scale=label, scenarios=scale.SCENES, hook_count=0 if vanilla else 5 if name.startswith("1.1.") else 6)
     require(len(rows) == (28 if vanilla else 56), 'Missing windows')
     return text, rows
 
@@ -57,18 +58,36 @@ def measure(name, mode, scene, rows):
                 allocated_B=round(total('bytes')/n),adopted=total('parallelUsed'))
 
 
+def check_queries(name, text):
+    """Count only measured deltas, excluding the warm-up and setup ticks."""
+    if name == 'vanilla':
+        return
+    before = [stats(x) for x in text.splitlines() if x.startswith('PTBEFORE,')]
+    after = [stats(x) for x in text.splitlines() if x.startswith('PTAFTER,')]
+    require(len(before) == len(after) == 6, 'Missing query windows')
+    spatial = not name.startswith('1.1.')
+    for first,last in zip(before,after):
+        require(('pushDirect' in first)==spatial and ('pushDirect' in last)==spatial, 'Wrong spatial arm')
+        if spatial:
+            for k in ('pushDirect','pushWide','poiEmpty','poiOriginal'):
+                require(int(last[k])>=int(first[k]),'Non-monotone '+k)
+            require(int(last['pushDirect'])-int(first['pushDirect']) == 80*160, 'Missing autonomous push calls')
+            require(int(last['poiEmpty'])>int(first['poiEmpty']), 'Missing POI path')
+
+
 def compute(src, dest, current):
     report = []
     previous = VERSIONS[current]
     for name in ('vanilla',previous,current):
         vanilla = name == 'vanilla'
-        text, rows = fixed(src/(name+'.log'),vanilla)
+        text, rows = fixed(src/(name+'.log'),name)
         (dest/(name+'.log')).write_text(text)
         for mode in (['vanilla'] if vanilla else ['serial','parallel']):
             group = [r for r in rows if r['mode']==mode]
             for scene in (*scale.SCENES,'all'):
                 report.append(measure(name,mode,scene,[r for r in group if scene=='all' or r['scene']==scene]))
         text, rows = roaming.read(src/(name+'-roam.log'),vanilla,solo=None if vanilla else name)
+        check_queries(name, text)
         (dest/(name+'-roam.log')).write_text(text)
         require(sum(r['moved'] for r in rows)>0 and sum(r['crossed'] for r in rows)>0,
                 'No independent movement or chunk crossings')

@@ -138,6 +138,20 @@ public final class LiveSort {
                 + " policyRankNs=" + policyRankNs;
     }
 
+    private static final boolean SPATIAL_OFF = Boolean.getBoolean("paralleltick.disableSpatial");
+    private final PushSections sections = new PushSections();
+
+    static PushSections spatial(ServerLevel level) {
+        LiveSort s = LOCAL.get();
+        return !SPATIAL_OFF && s != null && s.enabled() && level.getClass() == ServerLevel.class
+                && level.getServer() == s.server ? s.sections : null;
+    }
+
+    static PushSections pendingSpatial() {
+        LiveSort s = LOCAL.get();
+        return s == null ? null : s.sections;
+    }
+
     private Workload workload;
     private String lastWorkload = "workload=idle";
 
@@ -246,7 +260,7 @@ public final class LiveSort {
                 + " fullChanges=" + s.fullChanges + " localOnly=" + s.localOnly + " smallGroups=" + s.smallGroups
                 + " batches=" + s.batches + " late=" + s.late + " invalid=" + s.invalid
                 + " sharedFrames=" + s.sharedFrames + " netherOrders=" + s.netherOrders
-                + " partitionRanks=" + s.work.partitions() + " cartQueries=" + s.cartQueries + s.sense.stats()
+                + " partitionRanks=" + s.work.partitions() + " cartQueries=" + s.cartQueries + s.sense.stats() + s.sections.stats()
                 + " sizedQueries=" + s.sizedQueries + " changedSizes=" + s.changedSizes + " stalePauses=" + s.stalePauses
                 + " cooldowns=" + s.cooldowns + " maxContributors=" + s.maxContributors
                 + " completed=" + (s.pool == null ? 0 : s.pool.completed())

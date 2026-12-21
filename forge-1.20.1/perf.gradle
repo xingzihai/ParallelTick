@@ -26,7 +26,7 @@ def verifyJar = tasks.register('verifyReleaseJar') {
                     jar.getJarEntry(mixins.plugin.replace('.', '/') + '.class') == null)
                 throw new GradleException('Missing startup gate')
             def mappings = parse(mixins.refmap).mappings
-            def expected = ['BrainMixin','MotionMixin','StorageMixin','LevelTickMixin','MobMixin','LivingMixin','PathMixin','SensorMixin',
+            def expected = ['LivePushMixin','LiveSectionMixin','LivePoiMixin','LoadedSections','BrainMixin','MotionMixin','StorageMixin','LevelTickMixin','MobMixin','LivingMixin','PathMixin','SensorMixin',
                             'LiveSensorMixin','LiveCartMixin','LiveVitalsMixin']
             if (mixins.mixins != expected) throw new GradleException('Unexpected injection list')
             def sensor = mappings[mixins.package.replace('.', '/') + '/LiveSensorMixin']
@@ -40,8 +40,11 @@ def verifyJar = tasks.register('verifyReleaseJar') {
                 throw new GradleException('Missing cart query redirect target')
             mixins.mixins.each { name ->
                 def key = mixins.package.replace('.', '/') + '/' + name
-                if (jar.getJarEntry(key + '.class') == null ||
-                        !mappings[key]?.values()?.any { it.contains(';m_') })
+                def mapped = name == 'LoadedSections' ?
+                        mappings[key]?.get('get') == 'm_63818_(J)Ljava/util/Optional;' &&
+                        mappings[key]?.get('levelHeightAccessor') == 'f_156618_:Lnet/minecraft/world/level/LevelHeightAccessor;' :
+                        mappings[key]?.values()?.any { it.contains(';m_') }
+                if (jar.getJarEntry(key + '.class') == null || !mapped)
                     throw new GradleException("Missing production mapping or class for $key")
             }
             if (jar.entries().toList().any { it.name.contains('/gametest/') ||

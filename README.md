@@ -1,18 +1,20 @@
-# ParallelTick 1.1.1
+# ParallelTick 1.2.0
 
 Minecraft Java 1.20.1 · Forge 47.4.10 · Java 17 · L4
 
-[安装包 JAR](artifacts/1.1.1/paralleltick-forge-1.20.1-1.1.1.jar) · [校验清单](artifacts/1.1.1/SHA256SUMS) · [安装、诊断与实测](docs/Release-1.1.1.md) · [1.1.0 基准](docs/Release-1.1.0.md)
+[安装包 JAR](artifacts/1.2.0/paralleltick-forge-1.20.1-1.2.0.jar) · [校验清单](artifacts/1.2.0/SHA256SUMS) · [安装与实测](docs/Release-1.2.0.md) · [1.1.0 基准](docs/Release-1.1.0.md)
 
 ParallelTick 优化同一区域内的生物感知和盔甲架查询。在已验证的环境里，服务端把多名观察者的距离排序分给后台线程。工作线程只读数字快照。采用结果前，主线程会根据当下的候选、距离与原始顺序重新核对。失效或晚到时，主线程立即自行计算。
 
 **支持范围**　单机集成服务端与专用服均可安装。默认实时优化只在 Minecraft 1.20.1、Forge 47.4.10 和 ParallelTick 三项清单下启用。组合测试覆盖机械动力、暮色森林、ModernFix 和 FerriteCore 的保护性回退。其他模组环境不承诺加速。只有 L4 模式。推挤、寻路、红石、实体更新和存档写入仍由游戏执行。
 
-**性能范围**　这次更新用于排查慢刻。七个固定场景平均每刻 1.474 毫秒，比同轮 1.1.0 高 1.2%。80 名村民自由移动的均值为 4.861 毫秒，仍高于正常调度原版的 4.018 毫秒。两项分开统计。尚未验证 E5-2680 v2 上的七倍综合吞吐或多人容量。
+**实测范围**　七个固定场景平均每刻 1.427 毫秒，比同轮 1.1.1 低 3.2%。80 名村民自由移动的均值为 4.061 毫秒，P99 升至 36.352 毫秒。尚未验证 E5-2680 v2 上的七倍综合吞吐或多人容量。
+
+**空间查询**　推挤时按原版顺序定位小范围区段，兴趣点搜索跳过已经证实为空的区块列。分别查看 `pushDirect` 和 `poiEmpty`。用 `-Dparalleltick.disableSpatial=true` 重启可关闭这两项改动。详见[实现和回退](docs/Release-1.2.0.md)。
 
 ## 首次使用
 
-1. 关闭游戏或服务器并备份存档。移走旧版，只将 `paralleltick-forge-1.20.1-1.1.1.jar` 放入目标实例的 `mods` 目录。联机模拟需要在服务端安装。
+1. 关闭游戏或服务器并备份存档。移走旧版，只将 `paralleltick-forge-1.20.1-1.2.0.jar` 放入目标实例的 `mods` 目录。联机模拟需要在服务端安装。
 2. 进入世界后用管理员权限运行 `/paralleltick status`。检查 `live=true` 和 `reason=verified`。先在实际活动区域预热，再查看计数增量。
 3. 只有 `parallelUsed` 增长才说明采用了后台结果。负载较小时它可能一直为零。先比较相同存档、相同路线下的默认模式与 `-Dparalleltick.serial=true`。后者仍保留本地排序、感知复用、容量提示和矿车索引。
 4. 用 `-Dparalleltick.disableSense=true` 可单独关闭查询复用和容量提示。`-Dparalleltick.disableLive=true` 可关闭全部实时优化。更改 JVM 参数后重启。回滚请移除本版 JAR，再按需换回旧版。
@@ -60,7 +62,7 @@ ParallelTick 优化同一区域内的生物感知和盔甲架查询。在已验�
 
 ## 构建和复核
 
-发布物在 `artifacts/1.1.1`，测量在 [docs/measurements/1.1.1](docs/measurements/1.1.1)。1.0.0 的冻结包保留在 `bench/frozen`，Alpha 17 排序源码保存在 `bench/prior/a17`。各对照组不得作为模组同时安装。
+发布物在 `artifacts/1.2.0`，测量在 [docs/measurements/1.2.0](docs/measurements/1.2.0)。1.0.0 的冻结包保留在 `bench/frozen`，Alpha 17 排序源码保存在 `bench/prior/a17`。各对照组不得作为模组同时安装。
 
 已安装 JDK 17 和 Python 3.10 或更高版本时，可在仓库根目录使用以下命令离线验证交付文件、历史数据和核心测试。
 
@@ -74,7 +76,7 @@ bash scripts/check-archive.sh
 ```bash
 ./gradlew clean build
 ./gradlew -PgameTests :forge-1.20.1:runGameTestServer
-PT_REFERENCE=/path/to/ParallelTick-1.1.0 bash scripts/release-check.sh /path/to/server.jar results/run01
+PT_REFERENCE=/path/to/ParallelTick-1.1.1 bash scripts/release-check.sh /path/to/server.jar results/run01
 ```
 
-[验证范围](docs/Qualification.md) · [技术设计](docs/ParallelTick-Design.md) · [长期目标](docs/Roadmap.md) · [单机测试](docs/Client.md) · [模组兼容测试](compat-srg/README.md) · [上版报告](docs/Release-1.1.0.md)
+[验证范围](docs/Qualification.md) · [技术设计](docs/ParallelTick-Design.md) · [长期目标](docs/Roadmap.md) · [单机测试](docs/Client.md) · [模组兼容测试](compat-srg/README.md) · [上版报告](docs/Release-1.1.1.md)

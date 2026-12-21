@@ -13,7 +13,8 @@ with zipfile.ZipFile(lab) as z:
         shutil.copyfile(jar, name)
         # A distinct test mod would change the compatibility decision. Append
         # tests and a room to a private copy. Preserve every original entry.
-        prefixes = ("dev/ptlab/LiveLab", "dev/paralleltick/gametest/RedstoneGameTest", "data/")
+        prefixes = ("dev/paralleltick/gametest/SpatialGameTest", "dev/paralleltick/gametest/BudgetChecks",
+                    "dev/ptlab/LiveLab", "dev/paralleltick/gametest/RedstoneGameTest", "data/")
         with zipfile.ZipFile(name, "a") as output:
             for file in z.namelist():
                 if file.startswith(prefixes) and not file.endswith("/"):
@@ -28,10 +29,13 @@ with zipfile.ZipFile(lab) as z:
     elif mode == "baseline":
         with zipfile.ZipFile(mods / lab.name, "w") as output:
             for file in z.namelist():
-                if "SessionGameTest" not in file:
+                if not any(key in file for key in ("SessionGameTest","SpatialGameTest","BudgetChecks")):
                     output.writestr(z.getinfo(file), z.read(file))
     elif mode == "separate":
-        for file in (lab, jar):
-            shutil.copyfile(file, mods / file.name)
+        shutil.copyfile(jar, mods / jar.name)
+        with zipfile.ZipFile(mods / lab.name, "w") as output:
+            for file in z.namelist():
+                if "SpatialGameTest" not in file and "BudgetChecks" not in file:
+                    output.writestr(z.getinfo(file), z.read(file))
     else:
         raise SystemExit("Unknown test configuration")

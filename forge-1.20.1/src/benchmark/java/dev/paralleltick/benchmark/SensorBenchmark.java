@@ -58,6 +58,12 @@ public final class SensorBenchmark {
             for (String name : List.of("changed", "positive", "accept"))
                 checkHook(test, net.minecraft.world.entity.LivingEntity.class, name);
             wanted += 4;
+            if (!System.getProperty("paralleltick.benchmarkVersion").startsWith("1.1.")) {
+                checkHook(test, net.minecraft.world.entity.LivingEntity.class, "pushQuery");
+                checkHook(test, net.minecraft.world.level.entity.EntitySectionStorage.class, "visit");
+                checkHook(test, net.minecraft.world.entity.ai.village.poi.PoiManager.class, "columns");
+                wanted++;
+            }
         }
         test.assertTrue(hooks == wanted, "Unexpected observer hooks: " + hooks + " in " + mode);
         var mod = net.minecraftforge.fml.ModList.get().getModContainerById("paralleltick");

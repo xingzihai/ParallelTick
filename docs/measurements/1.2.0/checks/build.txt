@@ -1,0 +1,28 @@
+CompatibilityTest passed
+PT_PARTITIONS checks=5790 used=1925 skew=true ieee=true ties=true
+DistancePartitionTest passed
+FrameWindowTest passed
+OverlapBatchTest passed (queries=9360, 1/2/4/8 workers)
+OverlapIndexTest passed (queries=46328, 1/2/4/8 workers)
+PT_SHARED_TEST views=64 checks=256 detached=true missing=true
+PT_POLICY_TEST cases=4620 proofs=3990 wrap=true isolation=true recovery=true
+PT_COST_TEST phases=512 lanes=2 disabled=true
+PT_INCREMENTAL exhaustive=59049 sizes=511 reverse=true ties=true repairs=59068
+PT_RUNS cases=6132 lengths=511 run=8
+PT_BUDGET cases=960 exactCutoff=true
+PredictionTest passed (59049 pairs, sizes 2..512, 1/2/4/8 workers)
+PT_PROBE interrupted=true assertion=true recovered=true
+ProbeTest passed
+RoutePredictionsTest passed (2048 paths, 1/2/4/8 workers, epoch and input changes)
+SessionTest passed
+ShadowVerifierTest passed
+SharedWorkersTest passed (priority, 1/9 workers, 4 shared clients, shutdown)
+SnapshotCheckTest passed
+StableOrderTest passed (29160 permutations)
+StaleWaveTest passed cases=4218 cadence=1,20 wrap=true resume=true
+TerrainRevisionTest passed 1024 changes, full rereads, unload, rollback, owner, failures
+TickAnalysisTest passed (recursive, corrupt, slowest five, ties, unavailable)
+PT_WORKLOAD_TEST windows=2 identity=true cadence=true saturation=true
+TimingsTest passed
+WorkBudgetTest passed (272 mixed admissions, 4 numerical batches, wrap, feedback, veto)
+BUILD SUCCESSFUL in 49s
