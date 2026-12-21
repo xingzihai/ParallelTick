@@ -50,7 +50,7 @@ public final class CohortGameTest {
         final int x,z,targets,interval;
         long quietBatches;
         final boolean medium;
-        final long batches;
+        final long batches, shared;
         final List<Villager> peers = new ArrayList<>();
         final List<ArmorStand> stands = new ArrayList<>();
         Wave(GameTestHelper test, boolean medium, int interval) {
@@ -63,6 +63,7 @@ public final class CohortGameTest {
             x = p.getX() & ~15;
             z = p.getZ() & ~15;
             batches = counter("batches");
+            shared = counter("sharedFrames");
         }
         ArmorStand stand(int i) {
             var a = new ArmorStand(EntityType.ARMOR_STAND,level);
@@ -122,6 +123,9 @@ public final class CohortGameTest {
                 if (interval == 20) {
                     System.out.println("PT_CADENCE interval=20 checks=96 dispatch=" + enabled);
                 } else if (medium) {
+                    long saved = counter("sharedFrames") - shared;
+                    test.assertTrue((saved > 0) == enabled, "Shared ID frames " + LiveSort.stats());
+                    System.out.println("PT_SHARED frames=" + saved + " checked=256");
                     System.out.println("PT_GATE checks=256 easyBatches=0 hardDispatch=" + enabled);
                 } else {
                     test.assertTrue(counter("batches") == quietBatches, "Excess dispatch after movement stopped");

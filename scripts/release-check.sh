@@ -54,5 +54,6 @@ for mode in qa off detailed;do
     grep -q "^PT_WORKLOAD live=$dispatch checks=320 .*workload=done ticks=24/24" "$out/$mode.log"
     grep -q "^PT_BOXES .*mismatches=0 command=$dispatch" "$out/$mode.log"
     grep -q "^PT_ROUTES .*mismatches=0 command=$dispatch" "$out/$mode.log"
+    grep -q '^PT_SHARED frames=[0-9]* checked=256' "$out/$mode.log"
     grep -q "All 17 required tests passed" "$out/$mode.log"
 done

@@ -54,6 +54,8 @@ public final class LiveSort {
     private final Slot[] targets = new Slot[MAX_OBSERVERS];
     private final long[] contributors = new long[16];
     private PredictionPool.Frame frame;
+    private PredictionPool.Layout learned;
+    private long sharedFrames;
     private long applied, submitted, fallback, rejected, dropped, bypass, failures;
     private long reused, direct, parallel, parallelRepairs, batches, late, invalid, cooldowns;
     private long fullChanges, localOnly, smallGroups;
@@ -192,6 +194,7 @@ public final class LiveSort {
                 + " directRepairs=" + s.work.repairs() + " parallelRepairs=" + s.parallelRepairs
                 + " fullChanges=" + s.fullChanges + " localOnly=" + s.localOnly + " smallGroups=" + s.smallGroups
                 + " batches=" + s.batches + " late=" + s.late + " invalid=" + s.invalid
+                + " sharedFrames=" + s.sharedFrames
                 + " cooldowns=" + s.cooldowns + " maxContributors=" + s.maxContributors
                 + " completed=" + (s.pool == null ? 0 : s.pool.completed())
                 + " " + s.feedback() + " " + s.costs.stats()
@@ -264,6 +267,7 @@ public final class LiveSort {
         int now = server.getTickCount();
         if (now != lastTick) {
             finishWave();
+            learned = null;
             if (pool != null && pool.failures() != 0) throw new IllegalStateException("Prediction worker failed");
             lastTick = now;
             attempted = false;
@@ -389,7 +393,8 @@ public final class LiveSort {
 
     private void remember(Slot slot, List<LivingEntity> list) {
         for (int i = 0; i < list.size(); i++) ids[i] = list.get(i).getId();
-        slot.layout = new PredictionPool.Layout(ids, list.size());
+        learned = PredictionPool.Layout.remember(slot.observerId, ids, list.size(), learned);
+        slot.layout = learned;
     }
 
     private void recordWorker(long id) {
@@ -432,7 +437,7 @@ public final class LiveSort {
         }
         boolean sample = costs.sampleWave();
         long start = sample ? System.nanoTime() : 0;
-        var data = new PredictionPool.Frame(list.size()+1);
+        var data = new PredictionPool.Frame(list.size()+1, targets[0].layout);
         data.add(observer.getId(),observer.getX(),observer.getY(),observer.getZ());
         for (int i = 0; i < list.size(); i++) {
             LivingEntity e = list.get(i);
@@ -480,6 +485,7 @@ public final class LiveSort {
         measuredWave = sample;
         frame = data;
         for (int i = 0; i < count; i++) targets[i].job = jobs[i];
+        if (data.sharedIds()) sharedFrames++;
         batches++;
         submitted += count;
     }

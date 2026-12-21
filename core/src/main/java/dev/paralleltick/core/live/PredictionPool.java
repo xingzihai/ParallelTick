@@ -26,17 +26,59 @@ public final class PredictionPool implements AutoCloseable {
 
     /** IDs only describe an earlier candidate order. IDs never authorize a result. */
     public static final class Layout {
+        // Row zero is the first observer. A peer removes its own row and
+        // inserts row zero at the exact position in its observed candidate list.
         private final int[] ids;
+        private final int omitted, inserted;
         public Layout(int[] source, int n) {
-            if (n < 2 || n > source.length || n > Prediction.LIMIT) throw new IllegalArgumentException("Size");
-            ids = Arrays.copyOf(source, n);
+            this(0, source, n);
         }
-        public int size() { return ids.length; }
+        private Layout(int observer, int[] source, int n) {
+            if (n < 2 || n > source.length || n > Prediction.LIMIT) throw new IllegalArgumentException("Size");
+            ids = new int[n+1];
+            ids[0] = observer;
+            System.arraycopy(source, 0, ids, 1, n);
+            omitted = 0;
+            inserted = -1;
+        }
+        private Layout(int[] ids, int omitted, int inserted) {
+            this.ids = ids;
+            this.omitted = omitted;
+            this.inserted = inserted;
+        }
+        public int size() { return ids.length - 1; }
+
+        private int row(int i) {
+            if (omitted == 0) return i+1;
+            if (i == inserted) return 0;
+            int r = i < inserted ? i+1 : i;
+            return r < omitted ? r : r+1;
+        }
+
+        /** Try just the last group. Never retain the caller's mutable buffer. */
+        public static Layout remember(int observer, int[] source, int n, Layout recent) {
+            if (recent != null && n == recent.size() && n <= source.length) {
+                int[] rows = recent.ids;
+                int omit = 0, insert = -1;
+                for (int i = 0; i < n; i++) {
+                    if (rows[i+1] == observer) omit = i+1;
+                    if (source[i] == rows[0]) insert = i;
+                }
+                if (omit != 0 && insert != -1) {
+                    Layout peer = new Layout(rows, omit, insert);
+                    int i = 0;
+                    while (i < n && rows[peer.row(i)] == source[i]) i++;
+                    if (i == n) return peer;
+                }
+            }
+            return new Layout(observer, source, n);
+        }
     }
 
     /** One owner's position snapshot, built before submission, sealed on first publish. */
     public static final class Frame {
-        private final int[] ids;
+        private int[] ids;
+        private boolean shared;
         private final short[] table;
         private final double[] xyz;
         private int count;
@@ -51,11 +93,16 @@ public final class PredictionPool implements AutoCloseable {
         }
 
         public Frame(int capacity) {
+            this(capacity, null);
+        }
+        public Frame(int capacity, Layout hint) {
             if (capacity < 3 || capacity > Prediction.LIMIT + 1) throw new IllegalArgumentException("Size");
-            ids = new int[capacity];
+            shared = hint != null && hint.ids.length == capacity;
+            ids = shared ? hint.ids : new int[capacity];
             xyz = new double[3 * capacity];
             table = new short[Integer.highestOneBit(capacity) << 2];
         }
+        public boolean sharedIds() { return shared && count == ids.length; }
         public void add(int id, double x, double y, double z) {
             if (sealed || count == ids.length) throw new IllegalStateException("Frame closed or full");
             int slot = id & (table.length - 1);
@@ -63,7 +110,13 @@ public final class PredictionPool implements AutoCloseable {
                 if (ids[table[slot]-1] == id) throw new IllegalArgumentException("Duplicate entity ID");
                 slot = (slot + 1) & (table.length - 1);
             }
-            ids[count] = id;
+            // Only IDs can be shared. A mismatch detaches before the first
+            // write. Coordinates always come from this call, even within a tick.
+            if (shared && ids[count] != id) {
+                ids = ids.clone();
+                shared = false;
+            }
+            if (!shared) ids[count] = id;
             int p = count * 3;
             xyz[p] = x;
             xyz[p+1] = y;
@@ -81,18 +134,33 @@ public final class PredictionPool implements AutoCloseable {
         }
         public boolean contains(int id) { return position(id) >= 0; }
         public void cancel() { cancelled = true; }
+        private double distance(double x, double y, double z, int q) {
+            double dx = x - xyz[q], dy = y - xyz[q+1], dz = z - xyz[q+2];
+            return dx * dx + dy * dy + dz * dz;
+        }
         private Prediction estimate(Job job, double[] keys, Prediction.Workspace work) {
-            int p = position(job.observer);
+            Layout layout = job.layout;
+            boolean direct = layout.ids == ids && ids[layout.omitted] == job.observer;
+            int p = direct ? layout.omitted * 3 : position(job.observer);
             if (p < 0) return null;
-            int[] order = job.layout.ids;
+            int n = layout.size();
             double x = xyz[p], y = xyz[p+1], z = xyz[p+2];
-            for (int i = 0; i < order.length; i++) {
-                int q = position(order[i]);
-                if (q < 0) return null;
-                double dx = x - xyz[q], dy = y - xyz[q+1], dz = z - xyz[q+2];
-                keys[i] = dx * dx + dy * dy + dz * dz;
+            if (direct) {
+                int i = 0;
+                for (int row = 1; row <= n; row++) {
+                    if (row == layout.omitted) continue;
+                    if (i == layout.inserted) keys[i++] = distance(x, y, z, 0);
+                    keys[i++] = distance(x, y, z, row * 3);
+                }
+                if (i == layout.inserted) keys[i] = distance(x, y, z, 0);
+            } else {
+                for (int i = 0; i < n; i++) {
+                    int q = position(layout.ids[layout.row(i)]);
+                    if (q < 0) return null;
+                    keys[i] = distance(x, y, z, q);
+                }
             }
-            return work.rankAfterFull(keys, order.length, job.prior);
+            return work.rankAfterFull(keys, n, job.prior);
         }
     }
 

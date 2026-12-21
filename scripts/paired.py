@@ -156,6 +156,9 @@ def checks(mode, scene, before, after, threads, pool, extra, where):
     require(counters['parallelUsed']<=counters['submitted']<=64*counters['batches'],where+' dispatch counts')
     for k in ('direct','parallel'):
         require(counters[k+'Repairs']<=counters[k if k=='direct' else 'parallelUsed'],where+' repair count')
+    if 'sharedFrames' in before or 'sharedFrames' in after or mode in ('alpha11','alpha12','alpha13','alpha14'):
+        shared = int(after['sharedFrames']) - int(before['sharedFrames'])
+        require(0 <= shared <= counters['batches'],where+' invalid shared frames')
     if scene=='villagers':
         require(counters['bypass']>0 and not counters['applied'],where+' sparse path')
     else:

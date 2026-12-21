@@ -271,6 +271,7 @@ public final class PredictionTest {
     }
 
     public static void main(String[] args) throws Exception {
+        SharedFrameTest.run();
         dispatch();
         sampling();
         incremental();

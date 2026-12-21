@@ -99,6 +99,8 @@ def check_build(lines, number):
     if number >= 10:
         suites += ('SharedWorkers',)
         exact(lines, 'PT_PROBE interrupted=true assertion=true recovered=true')
+    if number >= 11:
+        exact(lines, 'PT_SHARED_TEST views=64 checks=256 detached=true missing=true')
     for name in suites:
         one(lines, name + 'Test passed')
     for task in ('performanceCheck', 'orderPerformanceCheck', 'probePerformanceCheck'):
@@ -159,6 +161,10 @@ def check_server(lines, enabled, version, detailed=False):
             cost = fields(one(lines,'PT_ROUTE_COST batches=2 paths=4'))
             require(all(int(cost[k])>0 for k in ('captureNs','dispatchNs','verifyNs','longestNs','vanillaNs')),
                     'Missing path cost measurements')
+        if n >= 11:
+            shared = fields(one(lines,'PT_SHARED'))
+            require(shared['checked']=='256' and (int(shared['frames']) > 0 if enabled else shared['frames']=='0'),
+                    'Shared ID frames omitted or reported after veto')
         for label in ('PT_ISOLATION checks=3072','PT_ADAPT checks=1024'):
             rec = fields(one(lines,label))
             require(rec['live']==live and rec['faults']==rec['mismatches']=='0',label)
