@@ -1,0 +1,14 @@
+class,declared,known,readOnlyIncludingScalar,tickMethods,knownTickMethods
+server/level/ServerLevel,165,3,2,1,0
+world/level/Level,136,12,10,0,0
+world/entity/Entity,478,61,50,1,0
+world/entity/LivingEntity,311,41,29,2,0
+world/entity/Mob,144,23,20,2,0
+world/entity/npc/Villager,95,9,6,1,0
+world/entity/ai/Brain,56,0,0,1,0
+world/entity/ai/sensing/NearestLivingEntitySensor,6,2,2,1,0
+world/level/block/entity/HopperBlockEntity,45,4,3,0,0
+world/entity/ai/village/poi/PoiManager,64,0,0,1,0
+world/level/pathfinder/PathFinder,9,0,0,0,0
+world/phys/AABB,46,5,5,0,0
+world/phys/Vec3,50,6,6,0,0

@@ -1,0 +1,5 @@
+EXTRACT calls=9 alias=false levels=4 maxWidth=4 mismatches=0
+EXTRACT calls=9 alias=true levels=7 maxWidth=2 mismatches=0
+TRACE lanes=1,2,4,8 traces=128 results=131072 callbacks=1024 faultChecks=4 mismatches=0
+AABB readFields=6 writes=0 boundaryFixtures=40 mismatches=0
+AABB readFields=6 writes=0 boundaryFixtures=40 mismatches=0
