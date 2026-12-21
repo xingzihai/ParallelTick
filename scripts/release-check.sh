@@ -31,9 +31,26 @@ python3 -B scripts/paired.py "$out/paired" "${@:3}"
 python3 -B scripts/paired.py "$out/paired" --create "$archive/paired"
 bash scripts/rotate.sh "$out/rotations" "$archive" "${@:3}"
 python3 -B scripts/balanced.py --data "$archive" | tee "$archive/Comparison.md"
+python3 -B scripts/density.py "$out/density" --server "$server" "${@:3}"
+python3 -B scripts/density.py "$out/density" --forge "${@:3}"
+python3 -B scripts/density.py "$out/density" --create "$archive/density"
+python3 -B scripts/density.py "$archive/density" --check
+if [[ $(uname -s) == Linux ]]; then
+    python3 -B scripts/single-control.py "$out/single" --server "$server"
+    python3 -B scripts/single-control.py "$out/single" --create "$archive/single"
+    python3 -B scripts/single-control.py "$archive/single" --check
+    python3 -B scripts/single-control.py "$out/density-single" --density --server "$server"
+    python3 -B scripts/single-control.py "$out/density-single" --density --create "$archive/density-single"
+    python3 -B scripts/single-control.py "$archive/density-single" --density --check
+    python3 -B scripts/target.py "$archive" > "$archive/Target.md"
+fi
 python3 -B scripts/piglin.py "$out/piglins" "${@:3}"
 python3 -B scripts/piglin.py "$out/piglins" --create "$archive/piglins"
 python3 -B scripts/piglin.py "$archive/piglins" --check
+python3 -B scripts/worker-scale.py "$out/workers" "${@:3}"
+python3 -B scripts/worker-scale.py "$out/workers" --create "$archive/workers"
+python3 -B scripts/worker-scale.py "$archive/workers" --check
+if [[ -d "$archive/single" ]]; then python3 -B scripts/target_chart.py "$archive" --output "$archive/Target.html"; fi
 mkdir -p "$archive/overlap"
 bash scripts/overlap-bench.sh "$archive/overlap/samples.csv" > "$archive/overlap/summary.csv"
 python3 -B scripts/check-overlap.py "$archive/overlap"
@@ -78,5 +95,8 @@ for mode in qa off detailed;do
         grep -q "^PT_BUDGET_${kind} live=$dispatch .*mismatches=0" "$out/$mode.log"
     done
     grep -q "^PT_NETHER live=$dispatch checks=320 .*replaced=1 mismatches=0" "$out/$mode.log"
-    grep -q "All 18 required tests passed" "$out/$mode.log"
+    indexed=0
+    if [[ $dispatch == true ]]; then indexed=32; fi
+    grep -qx "PT_CART live=$dispatch checks=32 indexed=$indexed pushed=116 mismatches=0" "$out/$mode.log"
+    grep -q "All 19 required tests passed" "$out/$mode.log"
 done

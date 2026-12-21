@@ -11,7 +11,9 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 LIVE = ROOT/'core/src/main/java/dev/paralleltick/core/live'
-MODES = ('a14serial','a15serial','a14pool','a15pool')
+def modes(version):
+    return tuple(f'a{v}{kind}' for kind in ('serial','pool') for v in (version-1,version))
+
 HEADER = 'cpus,scene,round,mode,elapsed_ns,main_ns,workers_ns,verified'
 ROUNDS = 16
 
@@ -47,11 +49,11 @@ def run(folder):
     model = next((s.split(':',1)[1].strip() for s in Path('/proc/cpuinfo').read_text().splitlines()
                   if s.startswith('model name')), 'unknown')
     jdk = java_version()
-    meta = dict(model=model, java=jdk, allowed=allowed, masks=[mask(allowed[:n]) for n in sizes(allowed)])
+    meta = dict(version=16,model=model, java=jdk, allowed=allowed, masks=[mask(allowed[:n]) for n in sizes(allowed)])
     folder.mkdir(parents=True)
     (folder/'host.json').write_text(json.dumps(meta,indent=2)+'\n')
     with TemporaryDirectory() as tmp, (folder/'samples.csv').open('w') as out:
-        old = ROOT/'bench/prior/a14'
+        old = ROOT/'bench/prior/a15'
         subprocess.run(['sha256sum','-c','SHA256SUMS'],cwd=old,check=True)
         source = (old/'Prediction.java').read_text().replace('package dev.paralleltick.core.live;', 'package old;')
         previous = Path(tmp)/'Prediction.java'
@@ -68,6 +70,11 @@ def run(folder):
 def compute(folder):
     meta = json.loads((folder/'host.json').read_text())
     require(meta['java'].startswith(('openjdk version "', 'java version "')), 'Version banner')
+    version = meta.get('version',15)
+    require(version in (15,16), 'Unknown sorting control')
+    if folder.parent.name.startswith('1.1.0-alpha.'):
+        require(folder.parent.name==f'1.1.0-alpha.{version}', 'Wrong sweep archive')
+    labels = modes(version)
     ids = meta['allowed']
     require(ids and ids==sorted(set(ids)) and min(ids)>=0 and meta['model'] and meta['java'], 'Host metadata')
     counts = sizes(ids)
@@ -78,10 +85,10 @@ def compute(folder):
         results = ['cpus,scene,mode,median_ms,mean_ms,mean_main_ms,mean_workers_ms,serial_speedup,cpu_ratio']
         for n in counts:
             for scene in ('drift','turn'):
-                data = {mode:[] for mode in MODES}
+                data = {mode:[] for mode in labels}
                 for r in range(ROUNDS):
                     for pos in range(4):
-                        mode = MODES[(r+pos)%4]
+                        mode = labels[(r+pos)%4]
                         row = next(rows)
                         require(row[:4]==[str(n),scene,str(r),mode], 'Missing or reordered sample')
                         elapsed, main, workers, verified = map(int,row[4:])

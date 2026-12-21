@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ParallelTick α16 · 七倍目标实测</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f6f5;color:#12343a;font:16px/1.6 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+header{background:#0c3038;color:white;border-bottom:5px solid #77d7bf}main,header>div{max-width:980px;width:92%;margin:auto}header>div{padding:34px 0 30px}
+h1,h2,p{margin:0}h1{font-size:clamp(25px,4vw,38px);letter-spacing:-.02em;margin:8px 0}
+h2{font-size:19px}p{font-size:14px;color:#425e65;margin-top:10px}header p{color:#ccdfdd;margin:0}
+small{letter-spacing:.14em;color:#9ce7d2;font-weight:700}nav{display:flex;gap:6px;margin:23px 0 16px;flex-wrap:wrap}
+button,select{font:inherit;cursor:pointer;color:#20454b;background:white;border:1px solid #b7c9c9;border-radius:9px;padding:9px 15px;font-weight:600}
+button[aria-pressed=true]{background:#104c52;color:white;border-color:#104c52}button:hover{border-color:#08735d}
+select{max-width:100%;font-size:15px;min-width:200px}button:focus-visible,select:focus-visible{outline:3px solid #bb6b28;outline-offset:2px}
+section{padding:24px 28px;margin:16px 0;background:white;border:1px solid #d5e2df;border-radius:15px}
+.head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);margin-top:20px;gap:10px}
+.kpis div{padding:14px;background:#edf5f3;color:#3b6063;font-size:14px;border-radius:10px}
+strong{display:block;color:#093d40;font-size:clamp(21px,3.5vw,30px)}.kpis div:first-child{background:#d8f3e9}
+#bars{margin:20px 0}.bar{display:grid;grid-template-columns:136px 1fr 96px;align-items:center;gap:12px;padding:7px 0;font-size:14px}
+.track{height:14px;border-radius:4px;background:#ecf1f1;position:relative}
+.track i{display:block;background:#73909b;height:100%;border-radius:4px}i.current{background:#007d69}
+.track em{height:26px;width:2px;position:absolute;top:-6px;background:#b35810}
+.bar b{text-align:right}.note{padding:12px 16px;background:#f8f4ea;border-left:3px solid #bf7c29;color:#695133;font-size:14px}
+.scroll{overflow-x:auto;margin-top:12px}table{font-size:14px;width:100%;border-collapse:collapse;white-space:nowrap}
+th,td{font-weight:400;text-align:right;padding:10px 8px;border-bottom:1px solid #e1e9e7}th{font-weight:650;color:#37575d;background:#f2f7f6}
+th:first-child,td:first-child{text-align:left}tr.chosen{background:#dcf3ee;font-weight:bold}footer{margin:0 4px 34px;color:#496569;font-size:13px}
+@media(max-width:650px){section{padding:16px}.kpis{grid-template-columns:1fr 1fr}.kpis div:first-child{grid-column:1/-1}.bar{grid-template-columns:92px 1fr 72px;gap:6px;font-size:13px}
+button{flex:1;padding:9px 5px;font-size:14px;white-space:nowrap}select{width:100%}.head{display:block}h2{margin-bottom:8px}.kpis div{padding:11px}strong{font-size:20px}header>div{padding:23px 0}}
+</style>
+<header><div><small>PARALLELTICK　 /　1.1.0-ALPHA.16</small>
+<h1>距离七倍吞吐还有多远？</h1>
+<p>Minecraft 1.20.1　·　Forge 47.4.10　·　JDK 17</p></div></header>
+<main>
+<nav aria-label="测量类型"><button id="main">固定七场景</button><button id="density">盔甲架密度</button><button id="workers">工作线程</button></nav>
+<section>
+<div class="head"><h2 id="headline"></h2><select id="case" aria-label="选择测试场景"></select></div>
+<div aria-live="polite"><div class="kpis" id="metrics"></div><div id="bars"></div><div id="message" class="note"></div></div>
+</section>
+<section><h2 id="heading"></h2><div class="scroll" tabindex="0" role="region" aria-label="测量结果表"><table><thead id="cols"></thead><tbody id="rows"></tbody></table></div><p id="details"></p></section>
+<footer>条形越短，平均每刻耗时越低。吞吐倍率按相同工作量的对照组耗时除以实验组耗时计算。极端密度、线程数实验和固定七场景独立统计。没有进行 E5-2680 v2 真机或多人容量测试。</footer>
+</main>
+<script>
+'use strict';
+const data={"main":[["七场景合计",3.31974168796503,3.6631693956473215,2.7048610263516863,1.8811343277529762,1.8876438151661705],["48 名村民，自主 AI",1.2857985234375,1.495894349609375,1.7764484040798612,1.67749655078125,1.7693321050347222],["159 静止",1.375404345703125,1.659204775390625,1.2326972131076388,1.0748441254340277,1.0442398823784722],["159 小幅移动",1.339036759765625,1.5834941516927084,1.336903947482639,1.0409831588541667,1.064747462673611],["479 小幅移动",6.07987796484375,6.413421051432292,4.697167311197917,2.85750188671875,2.867574437065972],["256 大幅重排",2.4717723645833334,3.001015384765625,2.0221629401041668,1.4854231714409722,1.497789704861111],["384 大幅重排",4.429226623046875,4.645837001953125,3.2687313394097224,2.0779919127604165,2.1934831514756943],["512 大幅重排",6.257075234375,6.8433190546875,4.5999160290798615,2.95369948828125,2.776339962673611]],"density":[[128,1.729834,2.226762,1.433345,0.724497,7.076758],[512,3.345664,3.01594,3.882086,1.474447,6.729553],[1024,14.912691,9.04038,11.003467,2.767777,9.071701],[2048,52.776473,50.777321,52.147761,5.945538,14.756242],[4096,195.899643,272.74989,321.763448,13.726905,25.236884]],"workers":[{"scene":"turn256","limit":"0","cpus":"9","n":"768","mean_ms":"1.965062","p50_ms":"1.904148","p99_ms":"3.713889","speed":"1.0","wins":"0","cpu_ratio":"1.0","step_ms":"0.774567","main_us":"1964.848","pool_us":"0.0","process_us":"2356.771","used":"0","sent":"0","max_contributors":"0"},{"scene":"turn256","limit":"1","cpus":"9","n":"768","mean_ms":"1.809248","p50_ms":"1.5669115","p99_ms":"6.116888","speed":"1.08612","wins":"5","cpu_ratio":"0.958","step_ms":"0.683342","main_us":"1755.498","pool_us":"126.832","process_us":"2343.75","used":"17301","sent":"18656","max_contributors":"1"},{"scene":"turn256","limit":"2","cpus":"9","n":"768","mean_ms":"1.95594","p50_ms":"1.904797","p99_ms":"5.570244","speed":"1.00466","wins":"3","cpu_ratio":"1.07246","step_ms":"0.760939","main_us":"1930.282","pool_us":"176.933","process_us":"2994.792","used":"19190","sent":"20358","max_contributors":"2"},{"scene":"turn256","limit":"4","cpus":"9","n":"768","mean_ms":"2.63857","p50_ms":"1.803061","p99_ms":"7.899219","speed":"0.74475","wins":"3","cpu_ratio":"1.09994","step_ms":"0.784761","main_us":"1982.751","pool_us":"178.465","process_us":"4570.312","used":"17395","sent":"18801","max_contributors":"4"},{"scene":"turn256","limit":"6","cpus":"9","n":"768","mean_ms":"1.892272","p50_ms":"1.6077","p99_ms":"5.73399","speed":"1.03847","wins":"3","cpu_ratio":"1.1101","step_ms":"0.733641","main_us":"1929.141","pool_us":"252.038","process_us":"3033.854","used":"18463","sent":"19774","max_contributors":"6"},{"scene":"turn256","limit":"8","cpus":"9","n":"768","mean_ms":"1.740986","p50_ms":"1.554198","p99_ms":"4.221244","speed":"1.12871","wins":"6","cpu_ratio":"0.99661","step_ms":"0.707466","main_us":"1718.894","pool_us":"239.3","process_us":"2473.958","used":"19097","sent":"20080","max_contributors":"8"},{"scene":"turn384","limit":"0","cpus":"9","n":"768","mean_ms":"2.81239","p50_ms":"2.467574","p99_ms":"6.762433","speed":"1.0","wins":"0","cpu_ratio":"1.0","step_ms":"1.234736","main_us":"2752.104","pool_us":"0.0","process_us":"4440.104","used":"0","sent":"0","max_contributors":"0"},{"scene":"turn384","limit":"1","cpus":"9","n":"768","mean_ms":"2.299879","p50_ms":"1.9700505","p99_ms":"7.587383","speed":"1.22284","wins":"5","cpu_ratio":"0.91686","step_ms":"0.92462","main_us":"2305.425","pool_us":"217.874","process_us":"2994.792","used":"22353","sent":"23069","max_contributors":"1"},{"scene":"turn384","limit":"2","cpus":"9","n":"768","mean_ms":"2.506777","p50_ms":"2.167933","p99_ms":"4.767994","speed":"1.12191","wins":"4","cpu_ratio":"0.97366","step_ms":"0.973921","main_us":"2444.096","pool_us":"235.504","process_us":"3320.312","used":"20196","sent":"20677","max_contributors":"2"},{"scene":"turn384","limit":"4","cpus":"9","n":"768","mean_ms":"2.35433","p50_ms":"2.031311","p99_ms":"4.397147","speed":"1.19456","wins":"4","cpu_ratio":"0.95204","step_ms":"0.956724","main_us":"2360.342","pool_us":"259.763","process_us":"3098.958","used":"20333","sent":"20770","max_contributors":"4"},{"scene":"turn384","limit":"6","cpus":"9","n":"768","mean_ms":"2.472797","p50_ms":"2.1392805","p99_ms":"6.896888","speed":"1.13733","wins":"4","cpu_ratio":"1.00786","step_ms":"1.020949","main_us":"2474.662","pool_us":"299.076","process_us":"3567.708","used":"20429","sent":"21006","max_contributors":"6"},{"scene":"turn384","limit":"8","cpus":"9","n":"768","mean_ms":"2.647598","p50_ms":"2.313246","p99_ms":"7.759342","speed":"1.06224","wins":"5","cpu_ratio":"1.08142","step_ms":"1.081655","main_us":"2655.209","pool_us":"320.957","process_us":"3489.583","used":"20244","sent":"21006","max_contributors":"8"},{"scene":"turn512","limit":"0","cpus":"9","n":"768","mean_ms":"4.542914","p50_ms":"4.7002635","p99_ms":"9.621871","speed":"1.0","wins":"0","cpu_ratio":"1.0","step_ms":"1.747567","main_us":"4482.595","pool_us":"0.0","process_us":"5481.771","used":"0","sent":"0","max_contributors":"0"},{"scene":"turn512","limit":"1","cpus":"9","n":"768","mean_ms":"4.276329","p50_ms":"4.309931","p99_ms":"10.934095","speed":"1.06234","wins":"4","cpu_ratio":"1.02915","step_ms":"1.616205","main_us":"4302.655","pool_us":"310.629","process_us":"6041.667","used":"22436","sent":"23086","max_contributors":"1"},{"scene":"turn512","limit":"2","cpus":"9","n":"768","mean_ms":"4.462499","p50_ms":"4.472553","p99_ms":"8.887718","speed":"1.01802","wins":"2","cpu_ratio":"1.06887","step_ms":"1.659279","main_us":"4473.078","pool_us":"318.221","process_us":"6080.729","used":"20274","sent":"20789","max_contributors":"2"},{"scene":"turn512","limit":"4","cpus":"9","n":"768","mean_ms":"4.340599","p50_ms":"4.0544625","p99_ms":"10.162034","speed":"1.04661","wins":"4","cpu_ratio":"1.0069","step_ms":"1.567031","main_us":"4157.355","pool_us":"356.189","process_us":"5755.208","used":"20282","sent":"21156","max_contributors":"4"},{"scene":"turn512","limit":"6","cpus":"9","n":"768","mean_ms":"3.833569","p50_ms":"3.509955","p99_ms":"11.038066","speed":"1.18504","wins":"5","cpu_ratio":"0.92298","step_ms":"1.562234","main_us":"3777.808","pool_us":"359.551","process_us":"5872.396","used":"20337","sent":"21006","max_contributors":"6"},{"scene":"turn512","limit":"8","cpus":"9","n":"768","mean_ms":"3.874984","p50_ms":"3.80905","p99_ms":"7.745035","speed":"1.17237","wins":"5","cpu_ratio":"0.95708","step_ms":"1.588905","main_us":"3904.36","pool_us":"385.839","process_us":"5013.021","used":"20351","sent":"20770","max_contributors":"8"}]};
+const $=id=>document.getElementById(id), ms=n=>Number(n).toFixed(3), mult=x=>Number(x).toFixed(2)+'×';
+const limits=[256,384,512],fmt=x=>Number(x).toLocaleString('zh-CN');
+let tab;
+function plot(items,labels,values,target,active){
+  $('metrics').innerHTML=items.map(([k,v])=>'<div>'+k+'<strong>'+v+'</strong></div>').join('');
+  const max=Math.max(...values,target);
+  $('bars').innerHTML=values.map((v,i)=>'<div class="bar"><span>'+labels[i]+'</span><div class="track"><i class="'+(i===active?'current':'')+'" style="width:'+100*v/max+'%"></i>'+(target?'<em style="left:'+100*target/max+'%"></em>':'')+'</div><b>'+ms(v)+'</b></div>').join('');
+}
+function table(title,columns,rows,selected,detail){
+  $('heading').textContent=title;
+  $('cols').innerHTML='<tr>'+columns.map(s=>'<th scope="col">'+s+'</th>').join('')+'</tr>';
+  $('rows').innerHTML=rows.map((r,i)=>'<tr class="'+(i===selected?'chosen':'')+'">'+r.map(s=>'<td>'+s+'</td>').join('')+'</tr>').join('');
+  $('details').textContent=detail;
+}
+function draw(){
+ const i=$('case').selectedIndex;
+ if(tab==='main'){
+   const [label,a,b,c,d,e]=data.main[i],target=a/7;
+   plot([['相对单路原版',mult(a/e)],['七倍预算',ms(target)+' ms'],['本版均值',ms(e)+' ms']],
+     ['原版单路','原版常规','α15','α16 串行','α16 默认'],[a,b,c,d,e],target,4);
+   $('message').textContent='橙线为单路原版耗时的七分之一。'+label+'的平均耗时为预算的 '+mult(e/target)+'。单路对照将整个官方服务端进程限于一个逻辑 CPU。';
+   table('整刻平均耗时 · 毫秒',['场景','单路原版','常规原版','α15','α16','较单路','较常规'],
+     data.main.map(([s,a,b,c,d,e])=>[s,ms(a),ms(b),ms(c),ms(e),mult(a/e),mult(b/e)]),i,
+     '七场景等权。两组原版各 10,752 个计时刻，三组 Forge 合计 48,384 刻。自主 AI 之外的六组包含主动感知重放和盔甲架查询。');
+ }else if(tab==='density'){
+   const [n,v,a,b,c,p]=data.density[i];
+   plot([['相对单路原版',mult(v/c)],['相对常规原版',mult(a/c)],['本版 P99',ms(p)+' ms']],
+     ['原版单路','原版常规','α15','α16'],[v,a,b,c],0,3);
+   $('message').textContent='专项不计入七场景总分。没有矿车、玩家或后台排序任务。收益来自主线程使用类型索引，不能推算普通存档的加速比。';
+   table('同区块密度 · 毫秒',['盔甲架数','单路原版','常规原版','α15','α16','较单路','较常规','较 α15'],
+     data.density.map(([n,v,a,b,c])=>[fmt(n),ms(v),ms(a),ms(b),ms(c),mult(v/c),mult(a/c),mult(b/c)]),i,
+     '同一 16³ 区段，四个对照组各档分别计时 288 刻。极端密度下也逐个核对实体年龄和位置。');
+ }else{
+   const rows=data.workers.filter(r=>r.scene==='turn'+limits[i]), values=rows.map(r=>+r.mean_ms);
+   const best=values.indexOf(Math.min(...values)),r=rows[best];
+   plot([['本轮最低均值',ms(r.mean_ms)+' ms'],['对应线程上限',r.limit],['相对 0 档',mult(r.speed)]],
+     rows.map(x=>x.limit==='0'?'主线程':'上限 '+x.limit+' 线程'),values,0,best);
+   $('message').textContent='同一 JVM 可见 '+r.cpus+' 个逻辑 CPU。此处改变工作线程上限，未逐线程绑核。浅绿色行仅标记本轮最低平均耗时。';
+   table('大幅重排 · 线程预算',['上限','均值 ms','P99 ms','较串行','胜出','CPU 增量','最大贡献数','后台采用 / 提交'],
+     rows.map(x=>[x.limit,ms(x.mean_ms),ms(x.p99_ms),mult(x.speed),x.limit==='0'?'—':x.wins+'/6',((x.cpu_ratio-1)*100).toFixed(1)+'%',x.max_contributors,fmt(x.used)+' / '+fmt(x.sent)]),best,
+     '每档 768 个计时刻。每六窗包含所有档位各一次。胜出次数按同组窗口均值与串行比较。CPU 包括主线程与后台排序线程。最大贡献数为单批中至少有一个结果被采用的线程数最大值。');
+ }
+}
+function select(key){
+ tab=key;
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',String(b.id===key)));
+ const [label,names]={main:['整刻耗时与目标预算 · 毫秒',data.main.map(r=>r[0])],density:['盔甲架专项 · 毫秒',data.density.map(r=>fmt(r[0])+' 个盔甲架')],workers:['工作线程上限 · 毫秒',limits.map(n=>n+' 个候选')]}[key];
+ $('headline').textContent=label;
+ $('case').replaceChildren(...names.map(n=>new Option(n,n)));
+ $('case').selectedIndex=key==='main'?0:names.length-1;draw();
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>select(b.id));
+$('case').onchange=draw;select('main');
+</script>
+</html>

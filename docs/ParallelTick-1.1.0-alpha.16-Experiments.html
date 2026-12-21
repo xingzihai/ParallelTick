@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ParallelTick · Alpha 16 批量计算实测</title>
+<style>
+:root{color-scheme:light;--ink:#143141;--green:#006a59;--soft:#ecf4f1;--rule:#d5e3e0;--muted:#516873}
+*{box-sizing:border-box}body{background:#f2f6f5;color:var(--ink);font:15px/1.65 system-ui,"Microsoft Yahei",sans-serif;margin:0;font-variant-numeric:tabular-nums}
+header{background:#102f39;color:white;border-bottom:4px solid #52c9a9}main,header>div{margin:auto;max-width:1100px;padding:26px 30px}header b{font-size:13px;letter-spacing:2px;color:#91ebcf}h1,h2,p{margin:0}h1{font-size:clamp(25px,4vw,34px);margin:8px 0}header p{color:#d0e4e7}
+.controls{display:flex;gap:15px;align-items:end;flex-wrap:wrap}label{font-size:13px;color:var(--muted);flex:1;min-width:150px}label:nth-child(2){flex:2.5;min-width:min(290px,100%)}select{display:block;margin:6px 0 0;background:white;color:var(--ink);font:600 15px system-ui;border:1px solid #98afae;width:100%;padding:11px;border-radius:7px}
+section{margin:20px 0;background:white;padding:24px;border:1px solid var(--rule);border-radius:14px}h2{font-size:20px}p.note{margin:7px 0;color:var(--muted);font-size:14px}
+.split{display:grid;grid-template-columns:1.65fr 1fr;gap:30px;margin:18px 0}.highlight{display:flex;flex-direction:column;justify-content:center;background:var(--soft);padding:19px 21px;border-radius:10px}.highlight strong{font-size:32px;display:block}.down{color:var(--green)}.up{color:#a03c18}.bar{margin:11px 0}.bar span{float:right;font-weight:650}.track{background:#edf3f3;border-radius:3px;height:14px;margin-top:6px;overflow:hidden}.track i{display:block;height:100%;background:#8ca2ae}.bar:nth-child(2) i{background:#4c708a}.bar:nth-child(3) i{background:#00785f}
+table{width:100%;border-collapse:collapse;text-align:right;font-size:14px;white-space:nowrap}td,th{border-bottom:1px solid var(--rule);padding:12px 9px}th{background:#eff5f4;font-weight:500}td:first-child,th:first-child{text-align:left}button{background:none;color:#075d75;cursor:pointer;font:inherit;text-align:left;padding:5px 0;border:0;text-decoration:underline;text-underline-offset:3px}tr.chosen{background:#e8f6ef}button:focus-visible,select:focus-visible{outline:3px solid #26867a;outline-offset:2px}
+footer{color:var(--muted);padding:2px 4px 18px}footer b{color:var(--ink)}
+@media(max-width:830px){main,header>div{padding:19px 15px}section{padding:16px}.split{grid-template-columns:1fr;gap:5px}.controls{gap:8px}label:nth-child(2){order:3;flex-basis:100%}label{min-width:116px}select{font-size:14px;padding:9px}table,tbody,tr,td{display:block;width:100%;white-space:normal}thead{display:none}tr{border:1px solid var(--rule);border-radius:9px;margin:10px 0;padding:8px 10px}td{border:0;padding:3px}td:not(:first-child)::before{content:attr(data-label);float:left;color:var(--muted)}.highlight strong{font-size:26px}.highlight{padding:12px 16px}}
+</style>
+<header><div><b>PARALLELTICK　/　1.1.0-ALPHA.16</b><h1>多大的批次值得并行？</h1><p>离线数值实验 · Java 17 · 4 个可见逻辑处理器 · 每批耗时越低越好</p></div></header>
+<main><div class="controls"><label>计算任务<select id="task"></select></label><label>输入规模<select id="size"></select></label><label>每批耗时<select id="metric"><option>P50 中位数</option><option>P95</option><option>P99</option></select></label></div>
+<section><h2 id="heading"></h2><div class="split"><div id="bars"></div><div class="highlight" aria-live="polite" id="delta"></div></div><p class="note" id="scope"></p></section>
+<section><h2>六组输入的对照</h2><p class="note" id="caption"></p>
+<table><thead id="keys"></thead><tbody id="groups"></tbody></table></section>
+<footer><b>这些结果适用于哪些情况？</b><p id="method"></p>离线实验会等待所有分片以便计时，游戏主线程不等待。这里没有测量真实世界读取、事件回调、实体移动或整服 TPS。对于实际负载，请另看版本报告中的游戏测试和七组跨版本对照。</footer>
+</main>
+<script>
+const data=[[{"name":"128 个实体 · 16 次查询 · 分散","values":[[5.378,45.158,40.892],[13.119,1490.413,655.727],[45.779,3958.717,3614.619]]},{"name":"256 个实体 · 128 次查询 · 分散","values":[[141.943,480.914,463.268],[406.031,4765.933,1790.485],[1472.086,25914.489,11364.372]]},{"name":"512 个实体 · 128 次查询 · 分散","values":[[146.991,189.235,84.887],[286.711,549.938,504.929],[445.891,3653.618,4152.939]]},{"name":"2048 个实体 · 256 次查询 · 分散","values":[[3940.37,2424.148,442.115],[5922.963,5979.858,2679.512],[10726.863,20568.093,16940.765]]},{"name":"512 个实体 · 128 次查询 · 重叠","values":[[391.929,304.398,76.835],[551.86,521.324,223.246],[703.599,3104.372,3290.182]]},{"name":"128 个实体 · 16 次查询 · 重叠","values":[[8.713,23.686,20.851],[13.711,65.579,49.124],[33.45,111.738,139.139]]}],[{"name":"16×16 · 2 个目标 · 无遮挡","values":[[3.696,22.634,28.833],[8.843,255.303,436.785],[855.954,1848.394,3761.794]]},{"name":"16×16 · 8 个目标 · 无遮挡","values":[[7.321,18.518,19.259],[14.091,42.824,60.45],[272.98,57.376,351.307]]},{"name":"16×16 · 8 个目标 · 绕行","values":[[67.111,69.173,64.978],[94.502,237.737,154.221],[110.225,1169.374,784.878]]},{"name":"32×32 · 32 个目标 · 绕行","values":[[2570.417,2398.739,1607.822],[3356.927,2908.624,3620.612],[5676.807,6333.063,5158.9]]},{"name":"64×64 · 32 个目标 · 无遮挡","values":[[172.488,262.845,321.813],[265.388,483.636,582.924],[325.449,1625.309,1868.634]]},{"name":"64×64 · 32 个目标 · 绕行","values":[[9763.907,11150.934,5973.872],[12791.934,17649.154,11297.475],[15514.701,27776.659,12938.505]]}]];
+const $=id=>document.getElementById(id);
+const tasks=['包围盒筛选','平地寻路'];
+const titles=[['直接遍历','旧双线程','新双线程'],['前台串行','一个后台线程','两个后台线程']];
+data.forEach((_,i)=>$('task').add(new Option(tasks[i],i)));
+if(data.length===1)$('task').disabled=true;
+const fmt=x=>x.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
+function compare(a,b,tag='b'){
+ const v=100*(a/b-1);
+ return '<'+tag+' class="'+(v>0?'up':'down')+'">'+(Math.abs(v)<0.05?'约 0%':(v>0?'+':'−')+Math.abs(v).toFixed(1)+'%')+'</'+tag+'>';
+}
+function fill(){
+ const t=$('task').selectedIndex;
+ $('size').replaceChildren();
+ data[t].forEach((r,i)=>$('size').add(new Option(r.name,i)));
+ $('size').selectedIndex=t?5:3;
+ draw();
+}
+function draw(){
+ const t=$('task').selectedIndex,s=$('size').selectedIndex,m=$('metric').selectedIndex;
+ const names=titles[t],rows=data[t],vs=rows[s].values[m],q=['P50','P95','P99'][m];
+ $('heading').textContent=rows[s].name;
+ $('bars').innerHTML=vs.map((v,i)=>'<div class="bar">'+names[i]+'<span>'+fmt(v)+' μs</span><div class="track"><i style="width:'+100*v/Math.max(...vs)+'%"></i></div></div>').join('');
+ $('delta').innerHTML=names[2]+' 相对'+names[0]+' · '+q+compare(vs[2],vs[0],'strong')+'<div>相对'+names[1]+'　'+compare(vs[2],vs[1])+'</div>';
+ $('scope').textContent=t?'三组均使用相同的受限平面算法。后台组包含启动任务、等待、再次采集与复验。':'旧双线程来自 Alpha 7 实验。新双线程使用 Alpha 8 的分箱与位掩码。两组都包含数值快照、调度和输入复核。';
+ $('caption').textContent=q+' · 单位为微秒。选择任一行可查看上方图表。变化率为第三种方案相对第一种方案的耗时变化。';
+ const fields=['规模与分布',...names,'耗时变化'];
+ $('keys').innerHTML='<tr>'+fields.map(f=>'<th scope="col">'+f+'</th>').join('')+'</tr>';
+ $('groups').innerHTML=rows.map((row,i)=>{
+  const v=row.values[m];
+  const cells=['<button type="button" data-i="'+i+'" aria-pressed="'+(s===i)+'">'+row.name+'</button>',...v.map(fmt),compare(v[2],v[0])];
+  return '<tr class="'+(s===i?'chosen':'')+'">'+cells.map((c,j)=>'<td data-label="'+fields[j]+'">'+c+'</td>').join('')+'</tr>';
+ }).join('');
+ $('method').textContent=t?'每种方式预热 48 批，计时 120 批，六种执行顺序轮换。网格仅支持明确的平地规则，无法代表完整的原版寻路。':'每种方式预热 72 批，计时 240 批，六种执行顺序轮换。输入包括完全重叠与分散的实体包围盒。';
+}
+$('groups').addEventListener('click',e=>{
+ const button=e.target.closest('button');
+ if(button){$('size').selectedIndex=Number(button.dataset.i);draw();$('heading').scrollIntoView({block:'nearest'});}
+});
+$('task').onchange=fill;$('metric').onchange=draw;$('size').onchange=draw;fill();
+</script></html>

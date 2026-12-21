@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the Alpha 5 through 15 reports from the independently verified benchmark tables."""
+"""Render the Alpha 5 through 16 reports from the independently verified benchmark tables."""
 import argparse
 import csv
 import json
@@ -128,6 +128,12 @@ def render(folder, version):
                           'let {values,windows,pairs} = rounds[0];')
         src = src.replace('function draw() {',
                           "function draw() {\n  ({values,windows,pairs} = rounds[Number($('round').value)]);")
+    if version >= 16:
+        src = src.replace('同一区块里的排序成本','同一区块里的查询与排序')
+        src = src.replace('本页只测村民感知排序，不能推算碰撞、寻路或全服承载能力。',
+                          '除自主 AI 组外，六组同时测量盔甲架查询和村民感知。对比串行可单独看后台排序的影响。')
+        src = src.replace('三次独立进程轮换窗口位置。原版对照由三轮共用。',
+                          '三次独立进程轮换窗口位置。三轮共用正常调度原版。单路绑定和独立密度实验另见版本报告。')
     src = src.replace('/* INSERT_DATA */', raw.replace('<', r'\u003c'))
     return src.replace('@VERSION@', str(version)).encode('utf-8')
 
@@ -139,7 +145,7 @@ if __name__ == '__main__':
     args = ap.parse_args()
     match = re.fullmatch(r'1\.1\.0-alpha\.'+RELEASE, args.folder.name)
     if not match:
-        ap.error('Expected a 1.1.0-alpha.5 through 1.1.0-alpha.15 measurement directory')
+        ap.error('Expected a 1.1.0-alpha.5 through 1.1.0-alpha.16 measurement directory')
     output = ROOT/'docs'/f'ParallelTick-{args.folder.name}-Performance.html'
     content = render(args.folder, int(match[1]))
     if args.check:

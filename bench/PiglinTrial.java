@@ -20,7 +20,7 @@ import java.util.List;
 
 /** Staged only in the benchmark JVM. No manual sensor calls, AI remains enabled. */
 public final class PiglinTrial {
-    private static final String[] NAMES = {"original","alpha14","alpha15","serial"};
+    private static final String[] NAMES = {"original","alpha15","alpha16","serial"};
     private static final String SCHEDULE = "ABCD" + "ABDC" + "BCAD" + "CDBA" + "DACB";
     private static final int WARM = 60, N = 200;
     private static PiglinTrial active;
@@ -94,6 +94,7 @@ public final class PiglinTrial {
         String mode = NAMES[SCHEDULE.charAt(block)-'A'];
         if (age==0) {
             original = mode.equals("original");
+            BenchControl.original = original;
             BenchControl.reset(level.getServer(), original ? "serial" : mode);
             audit = true;
             auditStart = audited;

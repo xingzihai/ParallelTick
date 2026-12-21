@@ -7,7 +7,7 @@ if (( $# == 1 ));then extra=("$(realpath "$1")");fi
 cd "$(dirname "$0")/.."
 # Check the actual files used to compile the controls as well as their timing logs.
 current=$(sed -n 's/^modVersion=//p' gradle.properties)
-[[ "$current" =~ ^1\.1\.0-alpha\.([5-9]|1[0-5])$ ]] || { echo 'Unsupported modVersion' >&2; exit 1; }
+[[ "$current" =~ ^1\.1\.0-alpha\.([5-9]|1[0-6])$ ]] || { echo 'Unsupported modVersion' >&2; exit 1; }
 release=${current##*.}
 for control in bench/frozen bench/prior; do
     (cd "$control" && sha256sum -c SHA256SUMS)
@@ -89,4 +89,23 @@ if (( release >= 15 )); then
         python3 -B scripts/core-sweep.py "$data/$trial" --check
     done
     python3 -B scripts/piglin.py "$data/piglins" --check
+fi
+if (( release >= 16 )); then
+    data=docs/measurements/1.1.0-alpha.16
+    bash scripts/budget-matrix.sh | cmp - "$data/budget.csv"
+    for r in 1 2; do
+        python3 -B scripts/paired.py "$data/r$r" --rotation "$r" --check
+    done
+    python3 -B scripts/balanced.py --version 16 --check
+    for trial in sweep sweep2 sweep3; do
+        python3 -B scripts/core-sweep.py "$data/$trial" --check
+    done
+    python3 -B scripts/piglin.py "$data/piglins" --check
+    python3 -B scripts/density.py "$data/density" --check
+    python3 -B scripts/worker-scale.py "$data/workers" --check
+    python3 -B scripts/single-control.py "$data/single" --check
+    python3 -B scripts/single-control.py "$data/density-single" --density --check
+    python3 -B scripts/target.py "$data" --check
+    python3 -B scripts/target_chart.py "$data" --check
+    python3 -B scripts/check-target-controls.py "$data"
 fi

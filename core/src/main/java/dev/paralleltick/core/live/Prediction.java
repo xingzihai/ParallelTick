@@ -72,6 +72,11 @@ public final class Prediction {
                 repairs++;
                 return new Prediction(result, seen);
             }
+            return full(keys, n, result);
+        }
+
+        // Keep the common incremental path independent of full-sort compilation and profiling.
+        private Prediction full(double[] keys, int n, short[] result) {
             if (n >= 128 && distribute(keys, n, result)) {
                 partitions++;
                 return new Prediction(result, seen);
@@ -163,11 +168,22 @@ public final class Prediction {
         // binary search only on long shifts, without changing the 2n cutoff.
         private static boolean repair(double[] keys, short[] prior, short[] out) {
             int budget = 2 * out.length;
-            out[0] = prior[0];
+            short highest = prior[0];
+            double highKey = keys[highest];
+            out[0] = highest;
             for (int i = 1; i < out.length; i++) {
                 short next = prior[i];
+                double nextKey = keys[next];
+                int compare = Double.compare(highKey, nextKey);
+                if (compare < 0 || (compare == 0 && highest < next)) {
+                    out[i] = highest = next;
+                    highKey = nextKey;
+                    continue;
+                }
+                // This element belongs before the end. The old maximum remains
+                // the end of the sorted prefix, even after a long arraycopy.
                 int j = i;
-                while (j > 0 && after(keys, out[j - 1], next)) {
+                do {
                     if (budget-- == 0) return false;
                     out[j] = out[j - 1];
                     j--;
@@ -185,7 +201,7 @@ public final class Prediction {
                         j = lo;
                         break;
                     }
-                }
+                } while (j > 0 && after(keys, out[j - 1], next));
                 out[j] = next;
             }
             return true;

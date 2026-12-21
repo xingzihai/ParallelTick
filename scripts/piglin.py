@@ -11,7 +11,6 @@ from paired import adapt
 from scale import ROOT, replace, run
 from verify import normalize, require, stats, write
 
-MODES = ('original','alpha14','alpha15','serial')
 SCHEDULE = 'ABDCBCADCDBADACB'
 
 
@@ -22,6 +21,10 @@ def stage(base):
     src = base/'forge-1.20.1/src'
     bench = src/'benchmark/java/dev/paralleltick/benchmark'
     shutil.copyfile(ROOT/'bench/PiglinTrial.java',bench/'PiglinTrial.java')
+    replace(bench.parent/'forge/BenchControl.java','private static boolean previous;',
+            'private static boolean previous; public static boolean original;')
+    replace(src/'main/java/dev/paralleltick/forge/mixin/LiveCartMixin.java','!LiveSort.cartIndex(level)',
+            'dev.paralleltick.forge.BenchControl.original || !LiveSort.cartIndex(level)')
     sensor = bench/'SensorBenchmark.java'
     start = sensor.read_text().split('        double y = 220;')[0]
     sensor.write_text(start+'''        PiglinTrial trial = new PiglinTrial(test,x,z);
@@ -36,6 +39,10 @@ def stage(base):
 
 def compute(folder,dest):
     data = normalize(folder/'piglins.log', ('piglins',))
+    version = 16 if ',alpha16,' in data else 15
+    if folder.parent.name.startswith('1.1.0-alpha.'):
+        require(folder.parent.name==f'1.1.0-alpha.{version}', 'Wrong piglin archive')
+    modes = ('original',f'alpha{version-1}',f'alpha{version}','serial')
     rows = iter(data.splitlines())
 
     def take(prefix):
@@ -48,13 +55,13 @@ def compute(folder,dest):
     require(seed==x%16==z%16==0, 'World mismatch')
     measured = []
     for w, letter in enumerate(SCHEDULE):
-        mode = MODES[ord(letter)-65]
+        mode = modes[ord(letter)-65]
         before = stats(take('PTBEFORE,'))
         cost = take('PTCOST,').split(',')
         require(cost[1:5]==['piglins',str(w),mode,'200'], 'Wrong arm')
         threads,main,pool,process,heap,extra,elapsed,calls = map(int,cost[5:])
         require(min(main,process,heap,elapsed)>0 and min(pool,extra)>=0 and calls==800, 'Timing counters')
-        require(0<=threads<=2 and (mode=='alpha15' or threads==pool==extra==0), 'Unexpected workers')
+        require(0<=threads<=2 and (mode in ('alpha15','alpha16') or threads==pool==extra==0), 'Unexpected workers')
         jvm = take('PTJVM,').split(',')
         require(jvm[1:4]==['piglins','0','200'] and min(map(int,jvm[4:]))>=0,'JVM')
         after = stats(take('PTAFTER,'))
@@ -64,13 +71,15 @@ def compute(folder,dest):
                     state['faults']==state['fallback']=='0' and state['costSampling']=='false', 'Invalid live state')
         def delta(key):
             return int(after[key])-int(before[key])
-        active = mode in ('alpha15','serial')
+        if version >= 16 and mode!='alpha15':
+            require(delta('cartQueries')==(0 if mode=='original' else 80*200), 'Cart index arm')
+        active = mode in ('alpha15','alpha16','serial')
         require(delta('applied')==calls*active and delta('bypass')==calls*(mode=='alpha14'), 'Observer count')
         require(delta('applied')==sum(map(delta,('reused','direct','parallelUsed'))),'Adoption count')
         if mode!='alpha14':
             require(delta('netherOrders')==delta('applied'), 'Piglin count')
         require(0<=delta('parallelUsed')<=delta('submitted') and
-                (mode=='alpha15' or delta('submitted')==0), 'Dispatch count')
+                (mode in ('alpha15','alpha16') or delta('submitted')==0), 'Dispatch count')
         ticks = json.loads(take('PTNS,')[5:])
         require(len(ticks)==200 and min(ticks)>0,'Missing ticks')
         measured.append(dict(mode=mode,window=w,main=main,pool=pool,process=process,calls=calls,
@@ -81,7 +90,7 @@ def compute(folder,dest):
     take('BUILD SUCCESSFUL')
     require(not list(rows),'Unexpected output')
     summary = []
-    for mode in MODES:
+    for mode in modes:
         group = [r for r in measured if r['mode']==mode]
         require(sorted(r['window']%4 for r in group)==[0,1,2,3], 'Position balance')
         times = sorted(n for r in group for n in r['ticks'])

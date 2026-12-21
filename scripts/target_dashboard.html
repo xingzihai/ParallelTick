@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ParallelTick α16 · 七倍目标实测</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f6f5;color:#12343a;font:16px/1.6 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+header{background:#0c3038;color:white;border-bottom:5px solid #77d7bf}main,header>div{max-width:980px;width:92%;margin:auto}header>div{padding:34px 0 30px}
+h1,h2,p{margin:0}h1{font-size:clamp(25px,4vw,38px);letter-spacing:-.02em;margin:8px 0}
+h2{font-size:19px}p{font-size:14px;color:#425e65;margin-top:10px}header p{color:#ccdfdd;margin:0}
+small{letter-spacing:.14em;color:#9ce7d2;font-weight:700}nav{display:flex;gap:6px;margin:23px 0 16px;flex-wrap:wrap}
+button,select{font:inherit;cursor:pointer;color:#20454b;background:white;border:1px solid #b7c9c9;border-radius:9px;padding:9px 15px;font-weight:600}
+button[aria-pressed=true]{background:#104c52;color:white;border-color:#104c52}button:hover{border-color:#08735d}
+select{max-width:100%;font-size:15px;min-width:200px}button:focus-visible,select:focus-visible{outline:3px solid #bb6b28;outline-offset:2px}
+section{padding:24px 28px;margin:16px 0;background:white;border:1px solid #d5e2df;border-radius:15px}
+.head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);margin-top:20px;gap:10px}
+.kpis div{padding:14px;background:#edf5f3;color:#3b6063;font-size:14px;border-radius:10px}
+strong{display:block;color:#093d40;font-size:clamp(21px,3.5vw,30px)}.kpis div:first-child{background:#d8f3e9}
+#bars{margin:20px 0}.bar{display:grid;grid-template-columns:136px 1fr 96px;align-items:center;gap:12px;padding:7px 0;font-size:14px}
+.track{height:14px;border-radius:4px;background:#ecf1f1;position:relative}
+.track i{display:block;background:#73909b;height:100%;border-radius:4px}i.current{background:#007d69}
+.track em{height:26px;width:2px;position:absolute;top:-6px;background:#b35810}
+.bar b{text-align:right}.note{padding:12px 16px;background:#f8f4ea;border-left:3px solid #bf7c29;color:#695133;font-size:14px}
+.scroll{overflow-x:auto;margin-top:12px}table{font-size:14px;width:100%;border-collapse:collapse;white-space:nowrap}
+th,td{font-weight:400;text-align:right;padding:10px 8px;border-bottom:1px solid #e1e9e7}th{font-weight:650;color:#37575d;background:#f2f7f6}
+th:first-child,td:first-child{text-align:left}tr.chosen{background:#dcf3ee;font-weight:bold}footer{margin:0 4px 34px;color:#496569;font-size:13px}
+@media(max-width:650px){section{padding:16px}.kpis{grid-template-columns:1fr 1fr}.kpis div:first-child{grid-column:1/-1}.bar{grid-template-columns:92px 1fr 72px;gap:6px;font-size:13px}
+button{flex:1;padding:9px 5px;font-size:14px;white-space:nowrap}select{width:100%}.head{display:block}h2{margin-bottom:8px}.kpis div{padding:11px}strong{font-size:20px}header>div{padding:23px 0}}
+</style>
+<header><div><small>PARALLELTICK　 /　1.1.0-ALPHA.16</small>
+<h1>距离七倍吞吐还有多远？</h1>
+<p>Minecraft 1.20.1　·　Forge 47.4.10　·　JDK 17</p></div></header>
+<main>
+<nav aria-label="测量类型"><button id="main">固定七场景</button><button id="density">盔甲架密度</button><button id="workers">工作线程</button></nav>
+<section>
+<div class="head"><h2 id="headline"></h2><select id="case" aria-label="选择测试场景"></select></div>
+<div aria-live="polite"><div class="kpis" id="metrics"></div><div id="bars"></div><div id="message" class="note"></div></div>
+</section>
+<section><h2 id="heading"></h2><div class="scroll" tabindex="0" role="region" aria-label="测量结果表"><table><thead id="cols"></thead><tbody id="rows"></tbody></table></div><p id="details"></p></section>
+<footer>条形越短，平均每刻耗时越低。吞吐倍率按相同工作量的对照组耗时除以实验组耗时计算。极端密度、线程数实验和固定七场景独立统计。没有进行 E5-2680 v2 真机或多人容量测试。</footer>
+</main>
+<script>
+'use strict';
+const data=/*DATA*/;
+const $=id=>document.getElementById(id), ms=n=>Number(n).toFixed(3), mult=x=>Number(x).toFixed(2)+'×';
+const limits=[256,384,512],fmt=x=>Number(x).toLocaleString('zh-CN');
+let tab;
+function plot(items,labels,values,target,active){
+  $('metrics').innerHTML=items.map(([k,v])=>'<div>'+k+'<strong>'+v+'</strong></div>').join('');
+  const max=Math.max(...values,target);
+  $('bars').innerHTML=values.map((v,i)=>'<div class="bar"><span>'+labels[i]+'</span><div class="track"><i class="'+(i===active?'current':'')+'" style="width:'+100*v/max+'%"></i>'+(target?'<em style="left:'+100*target/max+'%"></em>':'')+'</div><b>'+ms(v)+'</b></div>').join('');
+}
+function table(title,columns,rows,selected,detail){
+  $('heading').textContent=title;
+  $('cols').innerHTML='<tr>'+columns.map(s=>'<th scope="col">'+s+'</th>').join('')+'</tr>';
+  $('rows').innerHTML=rows.map((r,i)=>'<tr class="'+(i===selected?'chosen':'')+'">'+r.map(s=>'<td>'+s+'</td>').join('')+'</tr>').join('');
+  $('details').textContent=detail;
+}
+function draw(){
+ const i=$('case').selectedIndex;
+ if(tab==='main'){
+   const [label,a,b,c,d,e]=data.main[i],target=a/7;
+   plot([['相对单路原版',mult(a/e)],['七倍预算',ms(target)+' ms'],['本版均值',ms(e)+' ms']],
+     ['原版单路','原版常规','α15','α16 串行','α16 默认'],[a,b,c,d,e],target,4);
+   $('message').textContent='橙线为单路原版耗时的七分之一。'+label+'的平均耗时为预算的 '+mult(e/target)+'。单路对照将整个官方服务端进程限于一个逻辑 CPU。';
+   table('整刻平均耗时 · 毫秒',['场景','单路原版','常规原版','α15','α16','较单路','较常规'],
+     data.main.map(([s,a,b,c,d,e])=>[s,ms(a),ms(b),ms(c),ms(e),mult(a/e),mult(b/e)]),i,
+     '七场景等权。两组原版各 10,752 个计时刻，三组 Forge 合计 48,384 刻。自主 AI 之外的六组包含主动感知重放和盔甲架查询。');
+ }else if(tab==='density'){
+   const [n,v,a,b,c,p]=data.density[i];
+   plot([['相对单路原版',mult(v/c)],['相对常规原版',mult(a/c)],['本版 P99',ms(p)+' ms']],
+     ['原版单路','原版常规','α15','α16'],[v,a,b,c],0,3);
+   $('message').textContent='专项不计入七场景总分。没有矿车、玩家或后台排序任务。收益来自主线程使用类型索引，不能推算普通存档的加速比。';
+   table('同区块密度 · 毫秒',['盔甲架数','单路原版','常规原版','α15','α16','较单路','较常规','较 α15'],
+     data.density.map(([n,v,a,b,c])=>[fmt(n),ms(v),ms(a),ms(b),ms(c),mult(v/c),mult(a/c),mult(b/c)]),i,
+     '同一 16³ 区段，四个对照组各档分别计时 288 刻。极端密度下也逐个核对实体年龄和位置。');
+ }else{
+   const rows=data.workers.filter(r=>r.scene==='turn'+limits[i]), values=rows.map(r=>+r.mean_ms);
+   const best=values.indexOf(Math.min(...values)),r=rows[best];
+   plot([['本轮最低均值',ms(r.mean_ms)+' ms'],['对应线程上限',r.limit],['相对 0 档',mult(r.speed)]],
+     rows.map(x=>x.limit==='0'?'主线程':'上限 '+x.limit+' 线程'),values,0,best);
+   $('message').textContent='同一 JVM 可见 '+r.cpus+' 个逻辑 CPU。此处改变工作线程上限，未逐线程绑核。浅绿色行仅标记本轮最低平均耗时。';
+   table('大幅重排 · 线程预算',['上限','均值 ms','P99 ms','较串行','胜出','CPU 增量','最大贡献数','后台采用 / 提交'],
+     rows.map(x=>[x.limit,ms(x.mean_ms),ms(x.p99_ms),mult(x.speed),x.limit==='0'?'—':x.wins+'/6',((x.cpu_ratio-1)*100).toFixed(1)+'%',x.max_contributors,fmt(x.used)+' / '+fmt(x.sent)]),best,
+     '每档 768 个计时刻。每六窗包含所有档位各一次。胜出次数按同组窗口均值与串行比较。CPU 包括主线程与后台排序线程。最大贡献数为单批中至少有一个结果被采用的线程数最大值。');
+ }
+}
+function select(key){
+ tab=key;
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',String(b.id===key)));
+ const [label,names]={main:['整刻耗时与目标预算 · 毫秒',data.main.map(r=>r[0])],density:['盔甲架专项 · 毫秒',data.density.map(r=>fmt(r[0])+' 个盔甲架')],workers:['工作线程上限 · 毫秒',limits.map(n=>n+' 个候选')]}[key];
+ $('headline').textContent=label;
+ $('case').replaceChildren(...names.map(n=>new Option(n,n)));
+ $('case').selectedIndex=key==='main'?0:names.length-1;draw();
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>select(b.id));
+$('case').onchange=draw;select('main');
+</script>
+</html>

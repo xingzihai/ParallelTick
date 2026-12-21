@@ -20,6 +20,10 @@ public final class DispatchPolicy {
     public enum Event { CONTINUE, BACKOFF, RESUME }
 
     public static final class Bucket {
+        // In Alpha 15 even ~5-12x aggregate local rank time per launch
+        // did not reliably buy wall time. This is a conservative heuristic,
+        // not a claim that all of the trigger's elapsed time can be saved.
+        private static final int HEADROOM = 12;
         private final int cadence;
         private int strikes, delay, pausedAt, observations;
         private long launch, local;
@@ -50,7 +54,7 @@ public final class DispatchPolicy {
 
         /** Reserve capacity only after repeated measurements of a useful wave. */
         public int valuableCadence(int sent, int full) {
-            return !probing() && observations >= 3 && 2 * full >= sent && local * full >= 2 * launch
+            return !probing() && observations >= 3 && 2 * full >= sent && local * full >= HEADROOM * launch
                     ? cadence : 0;
         }
 
@@ -104,7 +108,7 @@ public final class DispatchPolicy {
                 throw new IllegalArgumentException("Invalid cohort feedback");
             // Require headroom over snapshot + submission. A probe has a smaller population,
             // so use it to retest adoption, then learn fresh costs on the next full waves.
-            boolean weak = full * 2 < sent || (delay == 0 && observations >= 3 && local * full < 2 * launch);
+            boolean weak = full * 2 < sent || (delay == 0 && observations >= 3 && local * full < HEADROOM * launch);
             if (weak) {
                 if (delay != 0 || ++strikes >= 3) {
                     delay = delay == 0 ? 4 : Math.min(64, delay * 2);

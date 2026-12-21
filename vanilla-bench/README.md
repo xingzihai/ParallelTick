@@ -107,3 +107,40 @@ python3 -B scripts/piglin.py /path/to/new-piglin-run --create /path/to/new-pigli
 执行 `python3 -B scripts/core-sweep.py /path/to/new-sweep`。需要 JDK 17、Linux、taskset 和 /proc。按当前允许的逻辑 CPU 编号升序使用 1、2、4、6、8、10 路，也包含不足十路时的最大可用数量。若要选择特定物理核，先从宿主机拓扑核实同核线程，再用 taskset 将整个脚本限制到选定的 CPU。Java 在启动时核对实际掩码。绑定不能排除虚拟机超售、频率变化和邻居负载。
 
 复测脚本串行执行三轮，分别留在 sweep、sweep2、sweep3。每档独立 JVM，固定 192 MiB 堆、Serial GC 和同步编译。每批 384 个查询，每个 512 个候选。小幅移动用增量修复，方向翻转用上次全排后的入口。距离和上次排列在计时前生成。每个场景 12 轮预热，16 轮正式样本，轮换两个版本各自串行与并行的四种顺序。并行组由调用方负责一片，其余每条通道一片。整批耗时包含交接和等待，线程 CPU 合计包含主线程与工作线程执行体，不含进程其他线程。计时后逐下标核对 JDK 稳定排序。speedup 为同掩码同版串行总耗时除以本组总耗时。cpu_ratio 为相应 CPU 总耗时比。单路的两个入口均为串行，用作波动参照。实际游戏不等待整批返回。
+
+## Alpha 16 的整刻吞吐与线程数
+
+七场景保留原先的窗口和轮换方式。Alpha 15 对照使用冻结的排序及调度类。工作负载切到旧版会话时，本版线程局部会话已被清除，盔甲架查询仍走原始入口。对新版默认和串行两组，按每窗实测盔甲架数量 × 刻数核对 `cartQueries`。全部实体的 Tick 仍由游戏驱动。
+
+### 七倍目标
+
+`scripts/single-control.py` 在单独的 Linux 子进程设置 CPU 亲和性。选择当前可用的第一个逻辑 CPU，使用未修改的 Mojang 服务端和相同七场景，JVM 核对 /proc/self/status 及可见处理器数。基线还保留未绑核的独立原版和同一 Forge 进程的上一版、本版串行。两种原版各测 10,752 刻。绑核限制整个 JVM，不能隔离单个物理核的超线程，不能模拟老 CPU 的频率、指令吞吐与缓存。
+
+`scripts/target.py` 从每刻原始耗时求各场景均值。七种场景同权。用原版平均耗时除以 Alpha 16 平均耗时衡量同工作量吞吐。单路原版的七分之一是本版要达到的时间预算。专项密度、纯数值排序和不同线程预算不并入总分。判断使用未四舍五入的总耗时。
+
+### 同区块密度
+
+`bench/Density.java` 在官方原版和 Forge 中执行相同日程。每档 128、512、1,024、2,048 或 4,096 个无重力盔甲架，每层最多 256 个，坐标跨 16 × 16 × 16 个方块。上下层包围盒可能相交。没有矿车、玩家或其他负载。每档各组预跑 60 刻，每窗再预热 12 刻、计时 48 刻，各组六窗。Forge 按 ABBA 重复三次，A 为上版，B 为本版。每窗前后核对位置、存活、数量及年龄增量。常规原版和 Forge 合计 4,320 个完整游戏刻。Linux 下再用单逻辑 CPU 运行 1,440 刻独立官方原版。独立原版组会受到不同启动、JIT 和 GC 时机影响。极端密度仅适合展示大量无关候选造成的开销，无法预测混合生存世界的玩家上限。
+
+### 真实游戏中的工作线程
+
+`scripts/worker-scale.py` 在同一 Forge JVM 中轮换后台线程上限 0、1、2、4、6、8。0 表示只运行主线程。JVM 可见处理器数保持不变，未绑定每个线程。每档先预热 640 刻，再采用六行交叉顺序，每档在六个位置各出现一次。每窗预热 32 刻，计时 128 刻。256、384、512 三种候选数量共计 13,824 刻，每次感知验证候选顺序。限额不等于实际使用的物理核心。收集主线程与排序线程 CPU 时间、进程 CPU 时间、整刻耗时、同一批次有结果被采用的最大贡献线程数以及提交和采用总数。
+
+### 离线复核
+
+```sh
+d=docs/measurements/1.1.0-alpha.16
+python3 -B scripts/balanced.py --version 16 --check
+python3 -B scripts/single-control.py "$d/single" --check
+python3 -B scripts/density.py "$d/density" --check
+python3 -B scripts/single-control.py "$d/density-single" --density --check
+python3 -B scripts/worker-scale.py "$d/workers" --check
+python3 -B scripts/target.py "$d" --check
+python3 -B scripts/target_chart.py "$d" --check
+```
+
+需要从头重测时，在具备游戏开发依赖和 JDK 17 的 Linux 机器上执行 `bash scripts/release-check.sh /path/to/server.jar /path/to/new-output`。单路部分需要 /proc 与 CPU 亲和性支持，纯数值绑核曲线还需要 taskset。请让不同测试进程顺序运行。性能数据不涵盖多人容量、整合包长期稳定性或物理十核机器。
+
+### JFR 定位
+
+运行 `python3 -B scripts/tick-profile.py /path/to/new-trace --offline`。采样间隔 2 毫秒，筛选 Server thread 的 jdk.ExecutionSample 和 GameTestServer.tickServer 栈。使用 48 名村民、479 候选小幅移动与 512 候选大幅重排三个场景。采样包含预热与游戏测试自身执行的工作，多个嵌套方法可以同时计数，百分比不能相加。脚本单独运行，采样时间不计入速度对照。旧版本可从其检出目录用同样的分析驱动与 TickSamples.java 复测。JFR 文件可能含机器路径和 JVM 选项，只保留在本地。

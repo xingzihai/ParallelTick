@@ -103,10 +103,10 @@ def specialized(d, version):
     return lines+['']
 
 
-def natural_and_sweep(d):
+def natural_and_sweep(d,version):
     import json
     rows = read(d/'piglins/summary.csv')
-    require([r['mode'] for r in rows]==['original','alpha14','alpha15','serial'], 'Piglin controls')
+    require([r['mode'] for r in rows]==['original',f'alpha{version-1}',f'alpha{version}','serial'], 'Piglin controls')
     lines = ['## 猪灵自主 AI', '',
              '同一区块的 40 只猪灵和 40 只猪灵蛮兵保留原版 AI 调度，移动速度设为零。'
              '80 个盔甲架每五刻变更一次位置。每个观察者有 159 个候选。'
@@ -115,7 +115,7 @@ def natural_and_sweep(d):
              '连同预跑共核对 4,800 次。', '',
              '| 路径 | 均值 ms | 中位 ms | P99 ms | 主线程 CPU μs | 感知 | 采用优化 | 后台采用 / 提交 |',
              '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |']
-    for name,r in zip(('原版排序','Alpha 14','Alpha 15','Alpha 15 串行'),rows):
+    for name,r in zip(('原版排序',f'Alpha {version-1}',f'Alpha {version}',f'Alpha {version} 串行'),rows):
         lines.append(f'| {name} | {float(r["mean_ms"]):.3f} | {float(r["p50_ms"]):.3f} | {float(r["p99_ms"]):.3f} | '
                      f'{float(r["main_us"]):.1f} | {r["calls"]} | {r["applied"]} | {r["used"]} / {r["submitted"]} |')
     import statistics
@@ -131,7 +131,7 @@ def natural_and_sweep(d):
                   '均值加速比按同掩码、同版串行总耗时除以分片总耗时计算。中位加速比是两个中位数之比。'
                   'CPU 增量以同版串行为分母。单路复跑仍为串行。每批包含任务交接和等待，计时后核对所有下标。'
                   '没有世界查询、实体写入或后台结果到期。游戏中主线程不会等待。','',
-                  '| 情形 | 逻辑 CPU | α14 串行均值 ms | α15 串行均值 ms | α15 分片均值 ms | 均值加速比 | 中位加速比 | α15 合计 CPU 增量 |',
+                  f'| 情形 | 逻辑 CPU | α{version-1} 串行均值 ms | α{version} 串行均值 ms | α{version} 分片均值 ms | 均值加速比 | 中位加速比 | α{version} 合计 CPU 增量 |',
                   '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |'])
     for scene,label in (('drift','小幅移动'),('turn','方向翻转')):
         for n in sorted({int(r['cpus']) for r in rows}):
@@ -141,9 +141,56 @@ def natural_and_sweep(d):
                 times = [int(r['elapsed_ns'])/1e6 for r in data]
                 return (statistics.mean(times),statistics.median(times),
                         sum(int(r['main_ns'])+int(r['workers_ns']) for r in data))
-            old,serial,pool = map(metrics,('a14serial','a15serial','a15pool'))
+            old,serial,pool = map(metrics,(f'a{version-1}serial',f'a{version}serial',f'a{version}pool'))
             lines.append(f'| {label} | {n} | {old[0]:.3f} | {serial[0]:.3f} | {pool[0]:.3f} | '
                          f'{serial[0]/pool[0]:.2f}× | {serial[1]/pool[1]:.2f}× | {change(pool[2],serial[2])} |')
+    return lines+['']
+
+
+def profile_table(d):
+    probe = 'NearestLivingEntitySensor.doTick+LivingEntity.isAlive+SynchedEntityData.get'
+    keys = ('ArmorStand.pushEntities','ClassInstanceMultiMap.iterator','EntitySection.getEntities',
+            'SynchedEntityData.get','NearestLivingEntitySensor.doTick',probe,'Brain.tick','LiveSort.apply')
+    def histogram(version):
+        rows = read(d/f'profile/alpha{version}.csv')
+        total = int(rows[0]['total'])
+        counts = {row['method']:int(row['inclusive_samples']) for row in rows}
+        require(len(counts)==len(rows) and total==counts['GameTestServer.tickServer'] and total>=100
+                and all(int(row['total'])==total and 0<=int(row['inclusive_samples'])<=total for row in rows)
+                and counts[probe]<=min(counts[key] for key in (keys[3],keys[4])),
+                'Invalid JFR histogram')
+        return {key:f'{counts[key]:,} ({counts[key]/total:.1%})' for key in keys},total
+    a,old = histogram(15)
+    b,new = histogram(16)
+    lines = ['## 主线程采样', '',
+             '单独启动两次 Forge 进程，分别用上版和本版执行自主村民、479 小幅移动和 512 大幅重排。'
+             'JFR 每 2 毫秒尝试采样。只统计主线程中带有 GameTestServer.tickServer 的执行栈。'
+             '同一个栈可以计入多行。两次采样包含预热和其他准备工作，不计入性能主表。','',
+             f'| 栈中出现的方法 | α15 共 {old:,} 个样本 | α16 共 {new:,} 个样本 |',
+             '| --- | ---: | ---: |']
+    for key in keys:
+        label='感知、存活判定、同步数据读取三者同时出现' if key==probe else key
+        lines.append(f'| {label} | {a[key]} | {b[key]} |')
+    return lines+['']
+
+
+def worker_table(d):
+    rows=read(d/'workers/summary.csv')
+    require(len(rows)==18 and len({r['cpus'] for r in rows})==1, 'Incomplete worker trial')
+    lines=['## 游戏内工作线程对照','',
+           f'同一 Forge JVM，{rows[0]["cpus"]} 个可见逻辑 CPU。主线程之外允许 0、1、2、4、6 或 8 个工作线程。'
+           '每种候选数的每档计 768 刻。加速比和 CPU 增量均与同场景 0 档对照。贡献数取单批实际被采用结果的线程数最大值。'
+           '每六个窗口含所有档位各一次，胜出指该档平均用时低于同组串行。此分档实验独立于七场景主表。','',
+           '| 候选 | 后台上限 | 整刻均值 ms | P99 ms | 对串行 | 胜出 | 合计 CPU 增量 | 最大贡献数 | 采用 / 提交 |',
+           '| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |']
+    for i,r in enumerate(rows):
+        size=(256,384,512)[i//6]
+        limit=(0,1,2,4,6,8)[i%6]
+        require((r['scene'],int(r['limit']))==(f'turn{size}',limit),'Worker trial arm')
+        wins=r['wins']+'/6' if limit else '—'
+        lines.append(f'| {size} | {limit} | {float(r["mean_ms"]):.3f} | {float(r["p99_ms"]):.3f} | '
+                     f'{float(r["speed"]):.3f}× | {wins} | {change(r["cpu_ratio"],1)} | '
+                     f'{r["max_contributors"]} | {int(r["used"]):,} / {int(r["sent"]):,} |')
     return lines+['']
 
 
@@ -154,8 +201,11 @@ def render(version):
     pairs = read(d / 'paired/pairs.csv')
     old, new = f'α{version-1}', f'α{version}'
     lines = [BEGIN, '']
-    if version == 15:
-        lines.extend(natural_and_sweep(d))
+    if version >= 16:
+        lines.extend(profile_table(d))
+        lines.extend(worker_table(d))
+    if version >= 15:
+        lines.extend(natural_and_sweep(d,version))
         lines.extend(['## 首轮 R0 的单独记录', '',
                       '下面两张游戏内对照表和 R0 的 CPU 汇总均只包含首轮。三轮合计见本文上方。',''])
     lines += ['## 七组游戏内对照', '',
@@ -216,7 +266,7 @@ def render(version):
 
 if __name__=='__main__':
     ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('version',type=int,choices=range(7,16))
+    ap.add_argument('version',type=int,choices=range(7,17))
     ap.add_argument('--check',action='store_true')
     args=ap.parse_args()
     path=ROOT / 'docs' / f'Alpha{args.version}.md'

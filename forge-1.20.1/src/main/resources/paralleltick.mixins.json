@@ -5,6 +5,6 @@
   "plugin": "dev.paralleltick.forge.boot.ProfileGate",
   "compatibilityLevel": "JAVA_17",
   "refmap": "paralleltick.refmap.json",
-  "mixins": ["LevelTickMixin", "MobMixin", "LivingMixin", "PathMixin", "SensorMixin", "LiveSensorMixin"],
+  "mixins": ["LevelTickMixin", "MobMixin", "LivingMixin", "PathMixin", "SensorMixin", "LiveSensorMixin", "LiveCartMixin"],
   "injectors": { "defaultRequire": 0 }
 }

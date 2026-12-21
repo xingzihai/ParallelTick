@@ -59,7 +59,7 @@ public final class LiveSort {
     private final long[] contributors = new long[16];
     private PredictionPool.Frame frame;
     private PredictionPool.Layout learned;
-    private long sharedFrames, netherOrders;
+    private long sharedFrames, netherOrders, cartQueries;
     private long applied, submitted, fallback, rejected, dropped, bypass, failures;
     private long reused, direct, parallel, parallelRepairs, batches, late, invalid, cooldowns;
     private long fullChanges, localOnly, smallGroups;
@@ -189,6 +189,15 @@ public final class LiveSort {
         return shared == null ? 0 : shared.backgroundLanes();
     }
 
+    /** Only the active, owner-thread session can narrow the ArmorStand call site. */
+    public static boolean cartIndex(net.minecraft.world.level.Level level) {
+        if (!(level instanceof ServerLevel world)) return false;
+        LiveSort s = LOCAL.get();
+        if (s == null || !s.enabled() || s.server != world.getServer()) return false;
+        s.cartQueries++;
+        return true;
+    }
+
     public static String stats() {
         LiveSort s = LOCAL.get();
         if (s == null) return "live=false reason=inactive";
@@ -204,7 +213,7 @@ public final class LiveSort {
                 + " fullChanges=" + s.fullChanges + " localOnly=" + s.localOnly + " smallGroups=" + s.smallGroups
                 + " batches=" + s.batches + " late=" + s.late + " invalid=" + s.invalid
                 + " sharedFrames=" + s.sharedFrames + " netherOrders=" + s.netherOrders
-                + " partitionRanks=" + s.work.partitions()
+                + " partitionRanks=" + s.work.partitions() + " cartQueries=" + s.cartQueries
                 + " cooldowns=" + s.cooldowns + " maxContributors=" + s.maxContributors
                 + " completed=" + (s.pool == null ? 0 : s.pool.completed())
                 + " " + s.feedback() + " " + s.costs.stats()

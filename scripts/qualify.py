@@ -147,7 +147,7 @@ def check_server(lines, enabled, version, detailed=False):
     one(lines, 'BUILD SUCCESSFUL')
     if int(version.rsplit('.', 1)[1]) >= 6:
         n = int(version.rsplit('.', 1)[1])
-        one(lines, f'All {8 + min(n, 9) + int(n >= 15)} required tests passed')
+        one(lines, f'All {8 + min(n, 9) + int(n >= 15) + int(n >= 16)} required tests passed')
         if n >= 7:
             workload = fields(one(lines, f'PT_WORKLOAD live={live} checks=320'))
             require(workload['workload']=='done' and workload['ticks']=='24/24'
@@ -181,6 +181,10 @@ def check_server(lines, enabled, version, detailed=False):
         if n >= 13:
             exact(lines,'PT_TERRAIN sameMask=true rollback=true sections=2 shortcut=true command='+live)
             one(lines, 'PT_TERRAIN_COST pairs=32')
+        if n >= 16:
+            carts = fields(one(lines,'PT_CART live='+live))
+            require(carts['checks']=='32' and int(carts['indexed'])==32*int(enabled)
+                    and carts['pushed']=='116' and carts['mismatches']=='0', 'Armor stand query mismatch')
         if n >= 15:
             nether = fields(one(lines,'PT_NETHER live='+live))
             require(nether['checks']=='320' and nether['replaced']=='1' and nether['mismatches']=='0'
@@ -248,6 +252,8 @@ def check_srg(lines, active, version, sha, entries):
           f'artifact paralleltick-forge-1.20.1-{version}.jar {sha}', REDSTONE, 'verified',
           'PT_TRACE ticks=100 count=64 move=30 replace=60 overlap=80 orderHash=526cf3e05aaa1785')
     lab = status(one(lines, 'PT_LABSTATUS'), active, version, 'unverified-mods')
+    if int(version.rsplit('.',1)[1]) >= 16:
+        require((int(lab['cartQueries'])>0) if active else lab['cartQueries']=='0','Cart index gate')
     if active:
         overlay = f'ORIGINAL {sha} unchanged entries {entries} test entries'
         require(int(one(lines, overlay).split()[-1]) > 0 and int(lab['applied']) > 0
@@ -263,14 +269,14 @@ def check_srg(lines, active, version, sha, entries):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('folder', type=Path, help='Archive directory named 1.1.0-alpha.4 through 1.1.0-alpha.15')
+    parser.add_argument('folder', type=Path, help='Archive directory named 1.1.0-alpha.4 through 1.1.0-alpha.16')
     parser.add_argument('--jar', type=Path, required=True)
     parser.add_argument('--collect', type=Path, help='Raw build.log, qa.log, off.log and srg/ directory')
     parser.add_argument('--clients', type=Path, help='Parent of aN-on and aN-off directories')
     args = parser.parse_args()
     version = args.folder.name
-    if not re.fullmatch(r'1\.1\.0-alpha\.(?:[4-9]|1[0-5])', version):
-        parser.error('Expected an Alpha 4 through 15 archive directory')
+    if not re.fullmatch(r'1\.1\.0-alpha\.(?:[4-9]|1[0-6])', version):
+        parser.error('Expected an Alpha 4 through 16 archive directory')
     if bool(args.collect) != bool(args.clients):
         parser.error('Use --collect and --clients together')
     number = int(version.rsplit('.', 1)[1])
@@ -294,6 +300,8 @@ def main():
                 require('dev/paralleltick/core/collision/OverlapIndex.class' in jar.namelist(), 'Missing collision/OverlapIndex')
             if number >= 13:
                 require('dev/paralleltick/core/navigation/TerrainRevision.class' in jar.namelist(), 'Missing navigation/TerrainRevision')
+            if number >= 16:
+                require('dev/paralleltick/forge/mixin/LiveCartMixin.class' in jar.namelist(), 'Missing cart hook')
             if number >= 14:
                 require('dev/paralleltick/core/live/WorkBudget.class' in jar.namelist(), 'Missing live/WorkBudget')
             if number >= 10:

@@ -53,10 +53,16 @@ public final class WorkBudgetTest {
         check(!policy.cautious());
         for (int i = 0; i < 3; i++) {
             check(policy.valuableCadence(16, 16) == 0);
-            policy.timing(1000, 200);
+            policy.timing(1000, 1200);
         }
         check(policy.valuableCadence(16, 9) == 0);
         check(policy.valuableCadence(16, 10) == 20);
+        // With perfect adoption, ten times launch cost still backs off.
+        var marginal = new DispatchPolicy().group(384, 1);
+        for (int i=0;i<3;i++) marginal.timing(3_100,1_000);
+        for (int tick=0;tick<3;tick++) marginal.finish(tick,31,31);
+        check(marginal.probing() && marginal.allowance(5)==0 && marginal.allowance(6)==12);
+        check(marginal.finish(6,12,12)==DispatchPolicy.Event.RESUME);
         var b = new WorkBudget(2);
         b.valuedOrder(now, policy.valuableCadence(16, 10));
         check(b.routeLanes(now + 1, 2, 8) == 2);
