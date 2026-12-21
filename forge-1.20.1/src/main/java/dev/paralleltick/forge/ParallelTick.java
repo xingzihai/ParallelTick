@@ -40,7 +40,7 @@ public final class ParallelTick {
 
     public ParallelTick(FMLJavaModLoadingContext context) {
         var config = new ForgeConfigSpec.Builder();
-        allowSamples = config.comment("Allow bounded, operator-triggered L4 diagnostics. No automatic sampling.")
+        allowSamples = config.comment("Allow bounded, operator-triggered L4 diagnostics. Does not control internal sort timing. Use -Dparalleltick.costSampling=false to disable it.")
                 .worldRestart().define("allowSamples", true);
         allowLive = config.comment("Use verified stable order reuse on the supported Forge installation.",
                         "To disable injection at launch, use -Dparalleltick.disableLive=true.")
@@ -125,6 +125,11 @@ public final class ParallelTick {
         event.getDispatcher().register(Commands.literal(ID)
                 .requires(source -> source.hasPermission(2))
                 .then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))
+                .then(Commands.literal("costs").executes(ctx -> {
+                    String report = "ParallelTick | 排序抽样（累计纳秒） " + LiveSort.costReport();
+                    ctx.getSource().sendSuccess(() -> Component.literal(report), false);
+                    return 1;
+                }))
                 .then(Commands.literal("compat")
                         .executes(ctx -> compat(ctx.getSource(), null))
                         .then(Commands.argument("modid", StringArgumentType.word()).executes(ctx ->

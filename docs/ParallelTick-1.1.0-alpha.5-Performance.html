@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ParallelTick · Alpha 5 性能实测</title>
+<style>
+:root {
+  color-scheme:light;
+  --ink:#142f39; --teal:#007059; --orange:#ac471a; --blue:#4d6991;
+  --muted:#516870; --stroke:#d8e4e2; --subtle:#f1f6f5;
+}
+* { box-sizing:border-box }
+body {
+  margin:0; background:#f2f6f5; color:var(--ink);
+  font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  font-variant-numeric:tabular-nums;
+}
+main, header>div { width:min(1080px,92%); margin:auto }
+header { background:#102f37; padding:32px 0 30px; color:white; border-bottom:4px solid #82daba }
+.brand { display:flex; gap:12px; align-items:center; color:#94e5ca; font:600 14px monospace; letter-spacing:1px }
+.brand svg { width:30px; fill:currentColor }
+h1 { margin:14px 0 4px; font-size:clamp(26px,3.5vw,38px); line-height:1.35 }
+h2 { margin:0 0 5px; font-size:19px; line-height:1.5 }
+p { color:var(--muted); margin:7px 0 12px }
+header p { color:#cce0df; margin:7px 0 0 }
+.controls, .stats, .split { display:grid; gap:20px; grid-template-columns:repeat(3,minmax(0,1fr)) }
+.controls { margin:20px 0 0; grid-template-columns:1.35fr 1fr 1fr }
+label { font-size:14px; color:var(--muted) }
+select {
+  font-family:inherit; font-size:15px; font-weight:600;
+  background:white; color:var(--ink); border:1px solid #a4b8b7;
+  border-radius:8px; padding:10px; margin-top:5px; display:block; width:100%;
+}
+section { margin:18px 0; background:white; padding:22px 25px; border:1px solid var(--stroke); border-radius:16px }
+section>p:last-child { margin-bottom:0 }
+.stats { margin-bottom:20px; border-bottom:1px solid var(--stroke); padding-bottom:18px; color:var(--muted) }
+strong { display:block; font-size:clamp(23px,3vw,32px); line-height:1.4; margin-top:4px; color:var(--ink) }
+.up { color:var(--orange) }
+.down { color:var(--teal) }
+.split { align-items:center; gap:32px; grid-template-columns:minmax(0,3fr) minmax(0,2fr) }
+.row { display:grid; align-items:center; gap:10px; grid-template-columns:104px 1fr 80px; margin:15px 0; font-size:14px }
+.track { background:var(--subtle); border-radius:4px }
+.track i { display:block; height:20px; border-radius:4px; background:#a5b8bd }
+.row:first-child i { background:var(--teal) }
+.row:nth-child(2) i { background:var(--blue) }
+.row:nth-child(3) i { background:#7e9baf }
+b { text-align:right }
+aside { background:#eff7f4; padding:17px 20px; border-radius:10px; font-size:14px }
+aside #cost>div { display:flex; justify-content:space-between; gap:8px; padding:4px 0 }
+#note { margin:16px 0 0; background:#eff4fa; color:#344f5d; border-left:4px solid var(--blue); padding:10px 14px }
+.scroll { overflow-x:auto }
+table { width:100%; border-collapse:collapse; font-size:14px; white-space:nowrap }
+td,th { text-align:right; padding:10px 12px; border-bottom:1px solid var(--stroke) }
+th { color:var(--muted); font-weight:500; background:var(--subtle) }
+td:first-child, th:first-child { position:sticky; left:0; text-align:left }
+td:first-child { background:white }
+tr.selected td { background:#e5f5ef }
+button {
+  font:inherit; color:#155d77; background:none; border:0; text-decoration:underline;
+  text-underline-offset:4px; cursor:pointer; padding:1px 0;
+}
+#samples td:nth-child(2) { text-align:left }
+#samples tr:nth-child(5) td, #samples tr:nth-child(7) td { border-top:2px solid #afc8c1 }
+footer { margin:16px 2px 42px; font-size:14px }
+@media(max-width:740px) {
+  .controls { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+  .controls label:first-child { grid-column:1/-1 }
+  .split { grid-template-columns:1fr; gap:6px }
+  .stats { gap:6px; font-size:12px; padding-bottom:14px; margin-bottom:16px }
+  strong { font-size:20px }
+  header { padding:23px 0 }
+  header p { font-size:13px }
+  header span { display:block }
+  section { padding:16px; margin:14px 0 }
+  select { font-size:14px; padding:9px 6px }
+  .row { grid-template-columns:90px minmax(0,1fr) 70px; gap:6px; font-size:13px }
+  th,td { font-size:13px; padding:9px }
+  h2 { font-size:17px }
+  p { font-size:14px }
+}
+@media(max-width:360px) {
+  .stats { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .stats div:first-child { grid-column:1/-1 }
+  .brand { font-size:12px }
+}
+</style>
+</head>
+<body>
+<header><div>
+  <div class="brand"><svg viewBox="0 0 30 20" aria-hidden="true"><path d="M0 0h7v20H0zm11 0h7v13h-7zm11 0h7v7h-7z"/></svg>PARALLELTICK &nbsp; / &nbsp; 1.1.0-ALPHA.5</div>
+  <h1>同一区块里的排序成本</h1>
+  <p>Minecraft 1.20.1 · Forge 47.4.10 · JDK 17 <span>4 个可见逻辑处理器 · 7 个场景 · 26,880 个计时刻</span></p>
+</div></header>
+<main>
+  <div class="controls">
+    <label>测试场景<select id="scene"></select></label>
+    <label>比较指标<select id="metric"></select></label>
+    <label>同世界对照组<select id="baseline"></select></label>
+  </div>
+  <section aria-live="polite">
+    <div id="stats" class="stats"></div>
+    <div class="split">
+      <div><h2 id="title"></h2><div id="bars"></div></div>
+      <aside><h2>本版自适应模式</h2><div id="cost"></div></aside>
+    </div>
+    <p id="note"></p>
+  </section>
+  <section>
+    <h2>七个场景对比</h2>
+    <p id="caption"></p>
+    <div class="scroll"><table>
+      <thead><tr><th>场景</th><th id="previous"></th><th id="other"></th><th id="current"></th><th id="vs"></th><th>原版</th><th>较原版</th></tr></thead>
+      <tbody id="all"></tbody>
+    </table></div>
+    <p>同世界中每种模式各计时 768 刻。原版每个场景另测 1,536 刻，进程和加载器不同，跨进程差值仅供参考。</p>
+  </section>
+  <section>
+    <h2>六组交替测量</h2>
+    <p id="pairText"></p>
+    <div class="scroll"><table>
+      <thead><tr><th>组 · 窗口号</th><th id="pairBase"></th><th id="pairNow"></th><th>所选指标变化</th><th>整刻 P99 变化</th><th>合计 CPU 变化</th><th>分配量变化</th></tr></thead>
+      <tbody id="pairs"></tbody>
+    </table></div>
+    <p>每组三个窗口轮换三种模式，覆盖六种顺序。窗口编号从 0 开始，每窗重新建立会话，预热 32 刻后计时 128 刻。分位数由全部原始样本计算，可能与单窗变化方向不同。</p>
+  </section>
+  <section>
+    <h2>本版自适应模式的分段抽样</h2>
+    <p id="sampleText"></p>
+    <div class="scroll"><table>
+      <thead><tr><th>阶段</th><th>采样单位</th><th>样本数</th><th>平均耗时（微秒）</th></tr></thead>
+      <tbody id="samples"></tbody>
+    </table></div>
+    <p>样本记录实际经过时间，包含被操作系统暂停的时间。重算属于本地排序的一部分，采用的任务也计入后台计算。各项分母不同，工作线程可能跨越窗口边界，请勿直接相加。</p>
+  </section>
+  <footer>
+    <h2>如何解读</h2>
+    <p id="protocol"></p>
+    <p>自主 AI 组有 48 名移动速度为零的村民。其他场景由 32 名村民逐刻主动感知。重放包含位置调整、实体身份检查、感知与逐个候选的顺序断言。整刻还包括游戏的其他工作。</p>
+    <p>合计 CPU 包括主线程与排序线程，进程 CPU 还包括编译、垃圾回收等线程。分配量只计主线程与排序线程。线程 CPU 与整刻经过时间含义不同。</p>
+    <p>本报告只涵盖受控测试。机器负载与短窗口的偶发慢刻可能影响结果。普通存档的 TPS、显卡帧率和其他模组的兼容性还需分别验证。</p>
+  </footer>
+</main>
+<script>
+'use strict';
+const {current, old, control, values, windows, pairs} = {"current":"alpha5","old":"alpha4","control":"unsampled","values":{"villagers":{"alpha4":{"p50_ms":1.228807,"p95_ms":2.084263,"p99_ms":3.417848,"combined_us":1334.948,"main_us":1334.948,"process_us":1666.6667,"allocated_B":852667},"alpha5":{"p50_ms":1.294607,"p95_ms":2.073087,"p99_ms":2.443173,"combined_us":1458.5328,"main_us":1458.5328,"process_us":2226.5625,"allocated_B":858090,"keysNs":0,"verifyNs":0,"rankNs":0,"retryNs":0,"snapshotNs":0,"submitNs":0,"queueNs":0,"workNs":0,"adoptedNs":0,"costSamples":0,"rankSamples":0,"retrySamples":0,"waveSamples":0,"laneSamples":0,"workSamples":0,"adoptedSamples":0,"workers_us":0,"submitted":0,"parallelUsed":0,"late":0,"invalid":0,"contributors":0},"unsampled":{"p50_ms":1.332153,"p95_ms":2.080427,"p99_ms":2.340838,"combined_us":1425.3128,"main_us":1425.3128,"process_us":1731.7708,"allocated_B":855395.2},"vanilla":{"p50_ms":1.140796,"p95_ms":1.955712,"p99_ms":4.294079,"combined_us":1266.264,"main_us":1266.264,"process_us":1842.4479,"allocated_B":790674.7}},"fixed":{"alpha4":{"p50_ms":0.89618,"p95_ms":1.396884,"p99_ms":1.861424,"step_p50_ms":0.253782,"step_p95_ms":0.394695,"step_p99_ms":0.476077,"combined_us":1028.7179,"main_us":1028.7179,"process_us":1210.9375,"allocated_B":440325.3},"alpha5":{"p50_ms":0.866666,"p95_ms":1.351846,"p99_ms":1.647041,"step_p50_ms":0.246822,"step_p95_ms":0.381835,"step_p99_ms":0.42453,"combined_us":979.9564,"main_us":979.9564,"process_us":1419.2708,"allocated_B":444273.3,"keysNs":90655,"verifyNs":120003,"rankNs":0,"retryNs":0,"snapshotNs":0,"submitNs":0,"queueNs":0,"workNs":0,"adoptedNs":0,"costSamples":192,"rankSamples":0,"retrySamples":0,"waveSamples":0,"laneSamples":0,"workSamples":0,"adoptedSamples":0,"workers_us":0,"submitted":0,"parallelUsed":0,"late":0,"invalid":0,"contributors":0},"unsampled":{"p50_ms":0.869289,"p95_ms":1.346639,"p99_ms":1.710367,"step_p50_ms":0.247243,"step_p95_ms":0.379141,"step_p99_ms":0.406402,"combined_us":981.8614,"main_us":981.8614,"process_us":1158.8542,"allocated_B":440370.9},"vanilla":{"p50_ms":1.318394,"p95_ms":1.779237,"p99_ms":2.418689,"step_p50_ms":0.733153,"step_p95_ms":1.017751,"step_p99_ms":1.260907,"combined_us":1430.999,"main_us":1430.999,"process_us":1777.3438,"allocated_B":308696.5}},"churn":{"alpha4":{"p50_ms":0.970429,"p95_ms":1.451153,"p99_ms":1.507537,"step_p50_ms":0.323957,"step_p95_ms":0.475826,"step_p99_ms":0.549783,"combined_us":1074.6498,"main_us":1074.6498,"process_us":1289.0625,"allocated_B":451148.3},"alpha5":{"p50_ms":0.973684,"p95_ms":1.43616,"p99_ms":1.678664,"step_p50_ms":0.323126,"step_p95_ms":0.47212,"step_p99_ms":0.543974,"combined_us":1098.3338,"main_us":1098.3338,"process_us":1315.1042,"allocated_B":451885.3,"keysNs":89908,"verifyNs":378112,"rankNs":269468,"retryNs":0,"snapshotNs":0,"submitNs":0,"queueNs":0,"workNs":0,"adoptedNs":0,"costSamples":192,"rankSamples":174,"retrySamples":0,"waveSamples":0,"laneSamples":0,"workSamples":0,"adoptedSamples":0,"workers_us":0,"submitted":0,"parallelUsed":0,"late":0,"invalid":0,"contributors":0},"unsampled":{"p50_ms":1.081989,"p95_ms":1.477181,"p99_ms":1.655649,"step_p50_ms":0.363376,"step_p95_ms":0.474123,"step_p99_ms":0.510733,"combined_us":1174.1257,"main_us":1174.1257,"process_us":1406.25,"allocated_B":451169.7},"vanilla":{"p50_ms":1.420738,"p95_ms":1.833669,"p99_ms":2.551519,"step_p50_ms":0.781055,"step_p95_ms":1.020535,"step_p99_ms":1.310341,"combined_us":1493.0669,"main_us":1493.0669,"process_us":1582.0312,"allocated_B":308124.2}},"crowd":{"alpha4":{"p50_ms":3.595517,"p95_ms":5.951269,"p99_ms":6.333188,"step_p50_ms":1.033074,"step_p95_ms":1.686847,"step_p99_ms":1.754208,"combined_us":4110.7106,"main_us":4110.7106,"process_us":4908.8542,"allocated_B":1288395.1},"alpha5":{"p50_ms":3.624032,"p95_ms":5.907228,"p99_ms":6.242957,"step_p50_ms":1.012958,"step_p95_ms":1.661168,"step_p99_ms":1.760018,"combined_us":4098.5984,"main_us":4098.5984,"process_us":4986.9792,"allocated_B":1288355.1,"keysNs":298106,"verifyNs":681371,"rankNs":731818,"retryNs":0,"snapshotNs":0,"submitNs":0,"queueNs":0,"workNs":0,"adoptedNs":0,"costSamples":192,"rankSamples":174,"retrySamples":0,"waveSamples":0,"laneSamples":0,"workSamples":0,"adoptedSamples":0,"workers_us":0,"submitted":0,"parallelUsed":0,"late":0,"invalid":0,"contributors":0},"unsampled":{"p50_ms":3.557953,"p95_ms":5.904561,"p99_ms":6.122649,"step_p50_ms":1.01708,"step_p95_ms":1.632726,"step_p99_ms":1.720448,"combined_us":4068.7241,"main_us":4068.7241,"process_us":4804.6875,"allocated_B":1288475.3},"vanilla":{"p50_ms":5.552285,"p95_ms":6.66526,"p99_ms":8.588945,"step_p50_ms":3.082509,"step_p95_ms":3.715271,"step_p99_ms":5.159974,"combined_us":5722.3998,"main_us":5722.3998,"process_us":5989.5833,"allocated_B":854237}},"turn256":{"alpha4":{"p50_ms":1.526655,"p95_ms":2.386298,"p99_ms":2.615052,"step_p50_ms":0.490538,"step_p95_ms":0.719622,"step_p99_ms":0.876678,"combined_us":2123.9569,"main_us":1631.1925,"process_us":2473.9583,"allocated_B":762472.7},"alpha5":{"p50_ms":1.707677,"p95_ms":2.477415,"p99_ms":2.983826,"step_p50_ms":0.595585,"step_p95_ms":0.743057,"step_p99_ms":1.114666,"combined_us":2358.8289,"main_us":1868.7038,"process_us":2747.3958,"allocated_B":762581.9,"keysNs":188195,"verifyNs":261063,"rankNs":217087,"retryNs":112620,"snapshotNs":188648,"submitNs":608180,"queueNs":5755113,"workNs":20827690,"adoptedNs":20084674,"costSamples":192,"rankSamples":15,"retrySamples":8,"waveSamples":47,"laneSamples":94,"workSamples":1424,"adoptedSamples":1377,"workers_us":490.1251,"submitted":23653,"parallelUsed":22327,"late":1326,"invalid":0,"contributors":2},"unsampled":{"p50_ms":1.671853,"p95_ms":2.486679,"p99_ms":3.606432,"step_p50_ms":0.585149,"step_p95_ms":0.761995,"step_p99_ms":1.037009,"combined_us":2279.6378,"main_us":1777.6415,"process_us":2643.2292,"allocated_B":762693.2},"vanilla":{"p50_ms":2.397518,"p95_ms":2.933934,"p99_ms":4.377558,"step_p50_ms":1.380978,"step_p95_ms":1.758466,"step_p99_ms":2.639632,"combined_us":2491.5324,"main_us":2491.5324,"process_us":2708.3333,"allocated_B":524729.4}},"turn384":{"alpha4":{"p50_ms":2.85635,"p95_ms":4.295903,"p99_ms":5.666071,"step_p50_ms":0.893439,"step_p95_ms":1.191976,"step_p99_ms":2.14348,"combined_us":3997.8509,"main_us":3153.3721,"process_us":4739.5833,"allocated_B":1068730.1},"alpha5":{"p50_ms":2.832365,"p95_ms":4.385957,"p99_ms":6.553087,"step_p50_ms":0.827641,"step_p95_ms":1.208421,"step_p99_ms":1.899832,"combined_us":4096.7535,"main_us":3303.5241,"process_us":4739.5833,"allocated_B":1063819.6,"keysNs":265583,"verifyNs":428533,"rankNs":470118,"retryNs":248725,"snapshotNs":272999,"submitNs":671476,"queueNs":6119923,"workNs":35214104,"adoptedNs":33152879,"costSamples":192,"rankSamples":18,"retrySamples":12,"waveSamples":48,"laneSamples":96,"workSamples":1468,"adoptedSamples":1435,"workers_us":793.2295,"submitted":23808,"parallelUsed":22579,"late":1229,"invalid":0,"contributors":2},"unsampled":{"p50_ms":2.647478,"p95_ms":4.188602,"p99_ms":5.349235,"step_p50_ms":0.763907,"step_p95_ms":1.189582,"step_p99_ms":1.768901,"combined_us":3725.8368,"main_us":2935.1625,"process_us":4309.8958,"allocated_B":1063919},"vanilla":{"p50_ms":4.019938,"p95_ms":5.667268,"p99_ms":8.715404,"step_p50_ms":2.276696,"step_p95_ms":3.039434,"step_p99_ms":4.332379,"combined_us":4301.471,"main_us":4301.471,"process_us":4511.7188,"allocated_B":704443.6}},"turn512":{"alpha4":{"p50_ms":3.849131,"p95_ms":6.629257,"p99_ms":7.477003,"step_p50_ms":1.005158,"step_p95_ms":1.635929,"step_p99_ms":2.166668,"combined_us":5299.6855,"main_us":4372.0562,"process_us":6145.8333,"allocated_B":1377466.8},"alpha5":{"p50_ms":3.809368,"p95_ms":6.28498,"p99_ms":7.0311,"step_p50_ms":0.997767,"step_p95_ms":1.63579,"step_p99_ms":1.726482,"combined_us":5169.2025,"main_us":4253.1199,"process_us":5989.5833,"allocated_B":1377772.1,"keysNs":368867,"verifyNs":399351,"rankNs":316122,"retryNs":143458,"snapshotNs":658551,"submitNs":618391,"queueNs":5707310,"workNs":40869328,"adoptedNs":40137517,"costSamples":192,"rankSamples":12,"retrySamples":6,"waveSamples":48,"laneSamples":96,"workSamples":1487,"adoptedSamples":1464,"workers_us":916.0826,"submitted":23808,"parallelUsed":23273,"late":535,"invalid":0,"contributors":2},"unsampled":{"p50_ms":3.858514,"p95_ms":6.32631,"p99_ms":7.461398,"step_p50_ms":0.995595,"step_p95_ms":1.623774,"step_p99_ms":1.962163,"combined_us":5230.5082,"main_us":4303.378,"process_us":6080.7292,"allocated_B":1377802.1},"vanilla":{"p50_ms":6.031206,"p95_ms":7.680667,"p99_ms":9.92761,"step_p50_ms":3.059454,"step_p95_ms":4.039559,"step_p99_ms":5.513046,"combined_us":6249.8036,"main_us":6249.8036,"process_us":6627.6042,"allocated_B":886020.2}}},"windows":{"villagers":{"0":{"mode":"alpha4","p50_ms":1.225182,"p95_ms":3.417848,"p99_ms":11.176452,"combined_us":1361.014,"main_us":1361.014,"process_us":1953.125,"allocated_B":846104.7},"1":{"mode":"alpha5","p50_ms":1.648328,"p95_ms":2.384775,"p99_ms":7.754237,"combined_us":1929.2909,"main_us":1929.2909,"process_us":5078.125,"allocated_B":883161.1},"2":{"mode":"unsampled","p50_ms":1.345533,"p95_ms":2.212035,"p99_ms":3.198209,"combined_us":1477.873,"main_us":1477.873,"process_us":1796.875,"allocated_B":855161.3},"3":{"mode":"alpha5","p50_ms":1.678793,"p95_ms":2.137333,"p99_ms":2.293998,"combined_us":1616.9164,"main_us":1616.9164,"process_us":2109.375,"allocated_B":849402.1},"4":{"mode":"unsampled","p50_ms":1.55018,"p95_ms":2.084313,"p99_ms":2.318395,"combined_us":1527.3778,"main_us":1527.3778,"process_us":1796.875,"allocated_B":856777.1},"5":{"mode":"alpha4","p50_ms":1.520666,"p95_ms":2.151554,"p99_ms":2.950145,"combined_us":1547.2598,"main_us":1547.2598,"process_us":1875,"allocated_B":853447.5},"6":{"mode":"unsampled","p50_ms":1.429739,"p95_ms":2.099516,"p99_ms":2.639758,"combined_us":1495.6283,"main_us":1495.6283,"process_us":1875,"allocated_B":863332.7},"7":{"mode":"alpha4","p50_ms":1.1835,"p95_ms":1.599425,"p99_ms":1.998625,"combined_us":1238.3164,"main_us":1238.3164,"process_us":1484.375,"allocated_B":853139.9},"8":{"mode":"alpha5","p50_ms":1.596731,"p95_ms":2.303513,"p99_ms":2.601561,"combined_us":1613.0353,"main_us":1613.0353,"process_us":1953.125,"allocated_B":849042.2},"9":{"mode":"alpha4","p50_ms":1.407966,"p95_ms":2.146297,"p99_ms":2.456403,"combined_us":1483.0596,"main_us":1483.0596,"process_us":1796.875,"allocated_B":855073},"10":{"mode":"unsampled","p50_ms":1.300505,"p95_ms":1.929872,"p99_ms":2.121369,"combined_us":1377.7205,"main_us":1377.7205,"process_us":1640.625,"allocated_B":854969.2},"11":{"mode":"alpha5","p50_ms":1.106243,"p95_ms":1.484431,"p99_ms":1.679134,"combined_us":1147.7659,"main_us":1147.7659,"process_us":1328.125,"allocated_B":851628.6},"12":{"mode":"unsampled","p50_ms":1.165792,"p95_ms":1.851503,"p99_ms":2.147508,"combined_us":1249.3772,"main_us":1249.3772,"process_us":1484.375,"allocated_B":851356.7},"13":{"mode":"alpha5","p50_ms":1.187195,"p95_ms":2.02246,"p99_ms":2.199537,"combined_us":1289.5095,"main_us":1289.5095,"process_us":1484.375,"allocated_B":859434.9},"14":{"mode":"alpha4","p50_ms":1.138241,"p95_ms":1.851914,"p99_ms":2.448521,"combined_us":1203.4709,"main_us":1203.4709,"process_us":1484.375,"allocated_B":850391.7},"15":{"mode":"alpha5","p50_ms":1.141196,"p95_ms":1.430871,"p99_ms":1.520045,"combined_us":1154.6789,"main_us":1154.6789,"process_us":1406.25,"allocated_B":855871},"16":{"mode":"alpha4","p50_ms":1.160395,"p95_ms":1.559174,"p99_ms":2.945057,"combined_us":1176.5674,"main_us":1176.5674,"process_us":1406.25,"allocated_B":857845},"17":{"mode":"unsampled","p50_ms":1.34388,"p95_ms":2.098365,"p99_ms":2.273067,"combined_us":1423.9003,"main_us":1423.9003,"process_us":1796.875,"allocated_B":850774.2}},"fixed":{"0":{"mode":"alpha4","p50_ms":0.86952,"p95_ms":1.218004,"p99_ms":1.547071,"step_p50_ms":0.256887,"step_p95_ms":0.360764,"step_p99_ms":0.610389,"combined_us":930.4339,"main_us":930.4339,"process_us":1093.75,"allocated_B":440335.6},"1":{"mode":"alpha5","p50_ms":0.878303,"p95_ms":1.247529,"p99_ms":1.801504,"step_p50_ms":0.256266,"step_p95_ms":0.366012,"step_p99_ms":0.522577,"combined_us":943.5425,"main_us":943.5425,"process_us":1562.5,"allocated_B":440337.6},"2":{"mode":"unsampled","p50_ms":0.868168,"p95_ms":1.168169,"p99_ms":1.259447,"step_p50_ms":0.249616,"step_p95_ms":0.326341,"step_p99_ms":0.447053,"combined_us":920.2373,"main_us":920.2373,"process_us":1171.875,"allocated_B":440430.3},"3":{"mode":"alpha5","p50_ms":0.844523,"p95_ms":1.029961,"p99_ms":1.274139,"step_p50_ms":0.238519,"step_p95_ms":0.313863,"step_p99_ms":0.379562,"combined_us":888.2911,"main_us":888.2911,"process_us":1171.875,"allocated_B":440315.4},"4":{"mode":"unsampled","p50_ms":0.901098,"p95_ms":1.367359,"p99_ms":1.464786,"step_p50_ms":0.246942,"step_p95_ms":0.387634,"step_p99_ms":0.406402,"combined_us":1034.6552,"main_us":1034.6552,"process_us":1171.875,"allocated_B":440310.4},"5":{"mode":"alpha4","p50_ms":0.921478,"p95_ms":1.383804,"p99_ms":1.421221,"step_p50_ms":0.262956,"step_p95_ms":0.394885,"step_p99_ms":0.40536,"combined_us":1055.6209,"main_us":1055.6209,"process_us":1250,"allocated_B":440350.4},"6":{"mode":"unsampled","p50_ms":0.88274,"p95_ms":1.276963,"p99_ms":2.585855,"step_p50_ms":0.242575,"step_p95_ms":0.363297,"step_p99_ms":0.45845,"combined_us":991.6754,"main_us":991.6754,"process_us":1171.875,"allocated_B":440312.6},"7":{"mode":"alpha4","p50_ms":1.309362,"p95_ms":1.514421,"p99_ms":3.206209,"step_p50_ms":0.360153,"step_p95_ms":0.401415,"step_p99_ms":0.421435,"combined_us":1202.5889,"main_us":1202.5889,"process_us":1406.25,"allocated_B":440310.4},"8":{"mode":"alpha5","p50_ms":0.861838,"p95_ms":1.117864,"p99_ms":2.152201,"step_p50_ms":0.239471,"step_p95_ms":0.315004,"step_p99_ms":0.363057,"combined_us":1048.4387,"main_us":1048.4387,"process_us":2031.25,"allocated_B":464035.4},"9":{"mode":"alpha4","p50_ms":0.911112,"p95_ms":1.4012,"p99_ms":1.901835,"step_p50_ms":0.249315,"step_p95_ms":0.389376,"step_p99_ms":0.416888,"combined_us":1046.3563,"main_us":1046.3563,"process_us":1250,"allocated_B":440307.4},"10":{"mode":"unsampled","p50_ms":1.253068,"p95_ms":1.372337,"p99_ms":1.833261,"step_p50_ms":0.317238,"step_p95_ms":0.382126,"step_p99_ms":0.389987,"combined_us":1122.8595,"main_us":1122.8595,"process_us":1328.125,"allocated_B":440373.4},"11":{"mode":"alpha5","p50_ms":0.831752,"p95_ms":0.975519,"p99_ms":1.094669,"step_p50_ms":0.236666,"step_p95_ms":0.308154,"step_p99_ms":0.340383,"combined_us":861.9226,"main_us":861.9226,"process_us":1015.625,"allocated_B":440311.1},"12":{"mode":"unsampled","p50_ms":0.867246,"p95_ms":1.341872,"p99_ms":1.626921,"step_p50_ms":0.240713,"step_p95_ms":0.376216,"step_p99_ms":0.394524,"combined_us":960.8271,"main_us":960.8271,"process_us":1171.875,"allocated_B":440410.1},"13":{"mode":"alpha5","p50_ms":0.864231,"p95_ms":1.339007,"p99_ms":1.370985,"step_p50_ms":0.243497,"step_p95_ms":0.373082,"step_p99_ms":0.45823,"combined_us":982.5812,"main_us":982.5812,"process_us":1328.125,"allocated_B":440309.2},"14":{"mode":"alpha4","p50_ms":0.839244,"p95_ms":1.054178,"p99_ms":1.296242,"step_p50_ms":0.237778,"step_p95_ms":0.323348,"step_p99_ms":0.669138,"combined_us":887.6999,"main_us":887.6999,"process_us":1015.625,"allocated_B":440313.8},"15":{"mode":"alpha5","p50_ms":1.293048,"p95_ms":1.438156,"p99_ms":1.762489,"step_p50_ms":0.356037,"step_p95_ms":0.404058,"step_p99_ms":0.500294,"combined_us":1154.962,"main_us":1154.962,"process_us":1406.25,"allocated_B":440331},"16":{"mode":"alpha4","p50_ms":0.938784,"p95_ms":1.40706,"p99_ms":1.624958,"step_p50_ms":0.255515,"step_p95_ms":0.403027,"step_p99_ms":0.419011,"combined_us":1049.6078,"main_us":1049.6078,"process_us":1250,"allocated_B":440334.1},"17":{"mode":"unsampled","p50_ms":0.832013,"p95_ms":0.988879,"p99_ms":1.077824,"step_p50_ms":0.239822,"step_p95_ms":0.290708,"step_p99_ms":0.319361,"combined_us":860.9138,"main_us":860.9138,"process_us":937.5,"allocated_B":440388.8}},"churn":{"0":{"mode":"alpha4","p50_ms":0.959232,"p95_ms":1.167105,"p99_ms":1.278212,"step_p50_ms":0.326811,"step_p95_ms":0.420132,"step_p99_ms":0.45892,"combined_us":995.4511,"main_us":995.4511,"process_us":1171.875,"allocated_B":451162.2},"1":{"mode":"alpha5","p50_ms":1.140946,"p95_ms":1.453986,"p99_ms":1.534176,"step_p50_ms":0.428213,"step_p95_ms":0.473032,"step_p99_ms":0.48522,"combined_us":1192.1302,"main_us":1192.1302,"process_us":1406.25,"allocated_B":451147.1},"2":{"mode":"unsampled","p50_ms":1.395048,"p95_ms":1.472874,"p99_ms":1.535333,"step_p50_ms":0.440372,"step_p95_ms":0.476136,"step_p99_ms":0.485585,"combined_us":1271.4514,"main_us":1271.4514,"process_us":1484.375,"allocated_B":451224.8},"3":{"mode":"alpha5","p50_ms":0.965632,"p95_ms":1.455218,"p99_ms":2.58113,"step_p50_ms":0.322776,"step_p95_ms":0.47249,"step_p99_ms":0.589527,"combined_us":1055.3095,"main_us":1055.3095,"process_us":1328.125,"allocated_B":455619.5},"4":{"mode":"unsampled","p50_ms":1.411592,"p95_ms":1.494968,"p99_ms":1.655649,"step_p50_ms":0.448244,"step_p95_ms":0.489206,"step_p99_ms":0.567123,"combined_us":1340.3921,"main_us":1340.3921,"process_us":1562.5,"allocated_B":451128.2},"5":{"mode":"alpha4","p50_ms":1.048746,"p95_ms":1.474637,"p99_ms":1.639235,"step_p50_ms":0.345149,"step_p95_ms":0.516317,"step_p99_ms":0.845602,"combined_us":1145.6905,"main_us":1145.6905,"process_us":1328.125,"allocated_B":451167.5},"6":{"mode":"unsampled","p50_ms":0.955877,"p95_ms":1.237361,"p99_ms":1.705965,"step_p50_ms":0.318099,"step_p95_ms":0.423446,"step_p99_ms":0.484709,"combined_us":1015.6127,"main_us":1015.6127,"process_us":1171.875,"allocated_B":451131.8},"7":{"mode":"alpha4","p50_ms":0.971341,"p95_ms":1.212817,"p99_ms":1.385468,"step_p50_ms":0.327296,"step_p95_ms":0.447007,"step_p99_ms":0.47583,"combined_us":1017.8294,"main_us":1017.8294,"process_us":1171.875,"allocated_B":451129},"8":{"mode":"alpha5","p50_ms":1.013055,"p95_ms":1.465099,"p99_ms":1.514043,"step_p50_ms":0.330661,"step_p95_ms":0.478615,"step_p99_ms":0.608461,"combined_us":1134.1801,"main_us":1134.1801,"process_us":1328.125,"allocated_B":451134.1},"9":{"mode":"alpha4","p50_ms":0.956618,"p95_ms":1.250043,"p99_ms":1.497808,"step_p50_ms":0.311622,"step_p95_ms":0.38994,"step_p99_ms":0.442079,"combined_us":1003.9993,"main_us":1003.9993,"process_us":1328.125,"allocated_B":451127.2},"10":{"mode":"unsampled","p50_ms":1.341341,"p95_ms":1.411558,"p99_ms":1.464493,"step_p50_ms":0.40999,"step_p95_ms":0.450001,"step_p99_ms":0.460618,"combined_us":1170.1025,"main_us":1170.1025,"process_us":1406.25,"allocated_B":451187.8},"11":{"mode":"alpha5","p50_ms":1.151674,"p95_ms":1.416035,"p99_ms":1.511308,"step_p50_ms":0.373847,"step_p95_ms":0.450653,"step_p99_ms":0.46256,"combined_us":1282.201,"main_us":1282.201,"process_us":1562.5,"allocated_B":451131},"12":{"mode":"unsampled","p50_ms":0.91796,"p95_ms":1.121509,"p99_ms":1.219246,"step_p50_ms":0.299373,"step_p95_ms":0.399205,"step_p99_ms":0.527649,"combined_us":954.68,"main_us":954.68,"process_us":1171.875,"allocated_B":451135.6},"13":{"mode":"alpha5","p50_ms":0.905631,"p95_ms":1.168921,"p99_ms":1.277915,"step_p50_ms":0.294607,"step_p95_ms":0.406956,"step_p99_ms":0.543974,"combined_us":949.7787,"main_us":949.7787,"process_us":1093.75,"allocated_B":451128.2},"14":{"mode":"alpha4","p50_ms":0.890128,"p95_ms":1.019183,"p99_ms":1.169791,"step_p50_ms":0.294867,"step_p95_ms":0.335257,"step_p99_ms":0.409196,"combined_us":913.0755,"main_us":913.0755,"process_us":1093.75,"allocated_B":451153.5},"15":{"mode":"alpha5","p50_ms":0.935998,"p95_ms":1.16361,"p99_ms":1.373796,"step_p50_ms":0.31263,"step_p95_ms":0.477488,"step_p99_ms":0.524704,"combined_us":976.4033,"main_us":976.4033,"process_us":1171.875,"allocated_B":451152},"16":{"mode":"alpha4","p50_ms":1.426736,"p95_ms":1.476041,"p99_ms":1.507537,"step_p50_ms":0.460863,"step_p95_ms":0.485991,"step_p99_ms":0.493803,"combined_us":1371.8532,"main_us":1371.8532,"process_us":1640.625,"allocated_B":451150.5},"17":{"mode":"unsampled","p50_ms":1.409971,"p95_ms":1.512325,"p99_ms":1.78776,"step_p50_ms":0.436447,"step_p95_ms":0.481484,"step_p99_ms":0.502797,"combined_us":1292.5156,"main_us":1292.5156,"process_us":1640.625,"allocated_B":451210}},"crowd":{"0":{"mode":"alpha4","p50_ms":3.787322,"p95_ms":6.095401,"p99_ms":6.275882,"step_p50_ms":1.05839,"step_p95_ms":1.687246,"step_p99_ms":1.702789,"combined_us":4304.629,"main_us":4304.629,"process_us":5078.125,"allocated_B":1288371},"1":{"mode":"alpha5","p50_ms":3.948765,"p95_ms":6.062662,"p99_ms":6.74698,"step_p50_ms":1.132252,"step_p95_ms":1.731563,"step_p99_ms":1.776199,"combined_us":4630.9022,"main_us":4630.9022,"process_us":5625,"allocated_B":1288345.1},"2":{"mode":"unsampled","p50_ms":5.593734,"p95_ms":5.958855,"p99_ms":6.08997,"step_p50_ms":1.530452,"step_p95_ms":1.654689,"step_p99_ms":1.751105,"combined_us":4995.8556,"main_us":4995.8556,"process_us":6015.625,"allocated_B":1288643.8},"3":{"mode":"alpha5","p50_ms":3.555177,"p95_ms":5.794625,"p99_ms":6.853329,"step_p50_ms":1.030079,"step_p95_ms":1.660828,"step_p99_ms":1.695921,"combined_us":4102.1529,"main_us":4102.1529,"process_us":5312.5,"allocated_B":1288346.2},"4":{"mode":"unsampled","p50_ms":3.497551,"p95_ms":3.886646,"p99_ms":4.082731,"step_p50_ms":1.003139,"step_p95_ms":1.195638,"step_p99_ms":1.244081,"combined_us":3555.2143,"main_us":3555.2143,"process_us":4218.75,"allocated_B":1288343.5},"5":{"mode":"alpha4","p50_ms":3.52347,"p95_ms":5.809178,"p99_ms":6.042639,"step_p50_ms":1.016629,"step_p95_ms":1.667949,"step_p99_ms":1.743402,"combined_us":3935.7383,"main_us":3935.7383,"process_us":4687.5,"allocated_B":1288463.9},"6":{"mode":"unsampled","p50_ms":3.374446,"p95_ms":5.817891,"p99_ms":6.407993,"step_p50_ms":0.968667,"step_p95_ms":1.645455,"step_p99_ms":1.720448,"combined_us":3877.0971,"main_us":3877.0971,"process_us":4531.25,"allocated_B":1288447.3},"7":{"mode":"alpha4","p50_ms":3.44372,"p95_ms":5.788947,"p99_ms":6.142208,"step_p50_ms":1.006094,"step_p95_ms":1.651875,"step_p99_ms":1.774199,"combined_us":3734.6591,"main_us":3734.6591,"process_us":4531.25,"allocated_B":1288344.6},"8":{"mode":"alpha5","p50_ms":3.639044,"p95_ms":5.83719,"p99_ms":5.918841,"step_p50_ms":1.004185,"step_p95_ms":1.645787,"step_p99_ms":1.699547,"combined_us":4023.7327,"main_us":4023.7327,"process_us":5078.125,"allocated_B":1288349.8},"9":{"mode":"alpha4","p50_ms":3.576911,"p95_ms":5.990419,"p99_ms":6.883046,"step_p50_ms":1.023544,"step_p95_ms":1.662902,"step_p99_ms":1.701481,"combined_us":4186.8144,"main_us":4186.8144,"process_us":5000,"allocated_B":1288345.1},"10":{"mode":"unsampled","p50_ms":3.494337,"p95_ms":3.860676,"p99_ms":5.715908,"step_p50_ms":0.950825,"step_p95_ms":1.045998,"step_p99_ms":1.60813,"combined_us":3591.4722,"main_us":3591.4722,"process_us":4218.75,"allocated_B":1288521.7},"11":{"mode":"alpha5","p50_ms":3.582439,"p95_ms":5.747916,"p99_ms":5.933913,"step_p50_ms":0.970505,"step_p95_ms":1.592367,"step_p99_ms":1.658917,"combined_us":3933.2049,"main_us":3933.2049,"process_us":4609.375,"allocated_B":1288346.2},"12":{"mode":"unsampled","p50_ms":3.583721,"p95_ms":4.084422,"p99_ms":4.260866,"step_p50_ms":1.045096,"step_p95_ms":1.242553,"step_p99_ms":1.340949,"combined_us":3652.1122,"main_us":3652.1122,"process_us":4218.75,"allocated_B":1288355.1},"13":{"mode":"alpha5","p50_ms":3.581688,"p95_ms":6.09127,"p99_ms":6.242957,"step_p50_ms":1.030485,"step_p95_ms":1.682341,"step_p99_ms":1.817343,"combined_us":4005.6207,"main_us":4005.6207,"process_us":4687.5,"allocated_B":1288371},"14":{"mode":"alpha4","p50_ms":3.692013,"p95_ms":5.915136,"p99_ms":6.278282,"step_p50_ms":1.032673,"step_p95_ms":1.698915,"step_p99_ms":1.745405,"combined_us":4317.8827,"main_us":4317.8827,"process_us":5156.25,"allocated_B":1288471.8},"15":{"mode":"alpha5","p50_ms":3.507435,"p95_ms":5.707243,"p99_ms":5.978843,"step_p50_ms":0.971931,"step_p95_ms":1.610933,"step_p99_ms":1.661168,"combined_us":3895.9772,"main_us":3895.9772,"process_us":4609.375,"allocated_B":1288372.2},"16":{"mode":"alpha4","p50_ms":3.606924,"p95_ms":5.7909,"p99_ms":6.232534,"step_p50_ms":1.073084,"step_p95_ms":1.705385,"step_p99_ms":2.140089,"combined_us":4184.5401,"main_us":4184.5401,"process_us":5000,"allocated_B":1288374.1},"17":{"mode":"unsampled","p50_ms":4.864436,"p95_ms":6.07772,"p99_ms":6.305393,"step_p50_ms":1.22352,"step_p95_ms":1.676742,"step_p99_ms":2.156223,"combined_us":4740.5931,"main_us":4740.5931,"process_us":5625,"allocated_B":1288540.4}},"turn256":{"0":{"mode":"alpha4","p50_ms":1.843231,"p95_ms":2.588652,"p99_ms":2.652638,"step_p50_ms":0.565,"step_p95_ms":0.801345,"step_p99_ms":1.027124,"combined_us":2502.0881,"main_us":1963.3517,"process_us":2968.75,"allocated_B":762312},"1":{"mode":"alpha5","p50_ms":1.826016,"p95_ms":2.550756,"p99_ms":2.6737,"step_p50_ms":0.613553,"step_p95_ms":0.775195,"step_p99_ms":0.950929,"combined_us":2542.3328,"main_us":2038.6534,"process_us":2890.625,"allocated_B":762638.2},"2":{"mode":"unsampled","p50_ms":1.745735,"p95_ms":2.70698,"p99_ms":4.194977,"step_p50_ms":0.554163,"step_p95_ms":0.814094,"step_p99_ms":0.95102,"combined_us":2541.1695,"main_us":2007.3836,"process_us":2968.75,"allocated_B":762728.2},"3":{"mode":"alpha5","p50_ms":1.896442,"p95_ms":2.983826,"p99_ms":3.093941,"step_p50_ms":0.650238,"step_p95_ms":1.114666,"step_p99_ms":1.281327,"combined_us":2562.3927,"main_us":2088.1001,"process_us":3125,"allocated_B":762426.5},"4":{"mode":"unsampled","p50_ms":1.693757,"p95_ms":1.97511,"p99_ms":5.77265,"step_p50_ms":0.600623,"step_p95_ms":0.656708,"step_p99_ms":4.703753,"combined_us":2255.2323,"main_us":1747.1679,"process_us":2578.125,"allocated_B":762493.1},"5":{"mode":"alpha4","p50_ms":1.501958,"p95_ms":2.40078,"p99_ms":2.775463,"step_p50_ms":0.476406,"step_p95_ms":0.693583,"step_p99_ms":0.765081,"combined_us":2038.6247,"main_us":1581.4002,"process_us":2421.875,"allocated_B":762536.8},"6":{"mode":"unsampled","p50_ms":1.54282,"p95_ms":2.534301,"p99_ms":4.947499,"step_p50_ms":0.515435,"step_p95_ms":0.758701,"step_p99_ms":0.866122,"combined_us":2314.4063,"main_us":1851.1315,"process_us":2656.25,"allocated_B":762637.8},"7":{"mode":"alpha4","p50_ms":1.514647,"p95_ms":1.730962,"p99_ms":1.864894,"step_p50_ms":0.48552,"step_p95_ms":0.567673,"step_p99_ms":0.641585,"combined_us":2041.13,"main_us":1556.3765,"process_us":2265.625,"allocated_B":762435},"8":{"mode":"alpha5","p50_ms":1.512354,"p95_ms":2.356383,"p99_ms":2.472047,"step_p50_ms":0.47891,"step_p95_ms":0.702446,"step_p99_ms":0.824619,"combined_us":2082.1497,"main_us":1607.758,"process_us":2421.875,"allocated_B":762579.6},"9":{"mode":"alpha4","p50_ms":1.5496,"p95_ms":1.716061,"p99_ms":2.421641,"step_p50_ms":0.503236,"step_p95_ms":0.604469,"step_p99_ms":0.876678,"combined_us":2047.7023,"main_us":1584.2895,"process_us":2421.875,"allocated_B":762569.8},"10":{"mode":"unsampled","p50_ms":1.725855,"p95_ms":2.227248,"p99_ms":2.529303,"step_p50_ms":0.605471,"step_p95_ms":0.914745,"step_p99_ms":1.076298,"combined_us":2287.4535,"main_us":1782.2089,"process_us":2812.5,"allocated_B":762772.7},"11":{"mode":"alpha5","p50_ms":1.708829,"p95_ms":1.951194,"p99_ms":2.022041,"step_p50_ms":0.608935,"step_p95_ms":0.647013,"step_p99_ms":0.691319,"combined_us":2273.0854,"main_us":1740.5101,"process_us":2578.125,"allocated_B":762597.6},"12":{"mode":"unsampled","p50_ms":1.696932,"p95_ms":1.799035,"p99_ms":1.930442,"step_p50_ms":0.599311,"step_p95_ms":0.655215,"step_p99_ms":0.729266,"combined_us":2221.5532,"main_us":1699.4054,"process_us":2500,"allocated_B":762647},"13":{"mode":"alpha5","p50_ms":1.677732,"p95_ms":2.405617,"p99_ms":2.460299,"step_p50_ms":0.515205,"step_p95_ms":0.75167,"step_p99_ms":0.872321,"combined_us":2256.0755,"main_us":1779.2753,"process_us":2578.125,"allocated_B":762682},"14":{"mode":"alpha4","p50_ms":1.520146,"p95_ms":1.763932,"p99_ms":1.980958,"step_p50_ms":0.480122,"step_p95_ms":0.599101,"step_p99_ms":0.736398,"combined_us":2090.4378,"main_us":1572.3595,"process_us":2421.875,"allocated_B":762569.5},"15":{"mode":"alpha5","p50_ms":1.74968,"p95_ms":2.452738,"p99_ms":2.487109,"step_p50_ms":0.553472,"step_p95_ms":0.733283,"step_p99_ms":0.751951,"combined_us":2436.937,"main_us":1957.9258,"process_us":2890.625,"allocated_B":762567.2},"16":{"mode":"alpha4","p50_ms":1.497702,"p95_ms":1.669661,"p99_ms":2.302712,"step_p50_ms":0.480442,"step_p95_ms":0.522876,"step_p99_ms":0.84456,"combined_us":2023.7585,"main_us":1529.3775,"process_us":2343.75,"allocated_B":762413.3},"17":{"mode":"unsampled","p50_ms":1.4969,"p95_ms":1.798188,"p99_ms":3.416929,"step_p50_ms":0.477951,"step_p95_ms":0.643449,"step_p99_ms":0.855274,"combined_us":2058.0118,"main_us":1578.5518,"process_us":2343.75,"allocated_B":762880.4}},"turn384":{"0":{"mode":"alpha4","p50_ms":4.004395,"p95_ms":4.658016,"p99_ms":28.599247,"step_p50_ms":1.066241,"step_p95_ms":1.249367,"step_p99_ms":2.238633,"combined_us":4521.1198,"main_us":3725.8147,"process_us":6015.625,"allocated_B":1095310.4},"1":{"mode":"alpha5","p50_ms":2.638433,"p95_ms":4.231426,"p99_ms":4.385957,"step_p50_ms":0.744248,"step_p95_ms":1.13184,"step_p99_ms":1.207404,"combined_us":3887.099,"main_us":3110.1602,"process_us":4453.125,"allocated_B":1063819.1},"2":{"mode":"unsampled","p50_ms":2.527035,"p95_ms":4.246138,"p99_ms":4.976866,"step_p50_ms":0.75861,"step_p95_ms":1.191149,"step_p99_ms":2.052153,"combined_us":3838.5789,"main_us":2990.61,"process_us":4375,"allocated_B":1063998.4},"3":{"mode":"alpha5","p50_ms":2.657673,"p95_ms":4.166394,"p99_ms":9.177834,"step_p50_ms":0.753088,"step_p95_ms":1.147159,"step_p99_ms":1.847819,"combined_us":3843.0754,"main_us":3052.2207,"process_us":4375,"allocated_B":1064144.4},"4":{"mode":"unsampled","p50_ms":2.734428,"p95_ms":4.157961,"p99_ms":5.812791,"step_p50_ms":0.804986,"step_p95_ms":1.121801,"step_p99_ms":1.325526,"combined_us":3766.8255,"main_us":2960.1022,"process_us":4375,"allocated_B":1063918.4},"5":{"mode":"alpha4","p50_ms":2.76954,"p95_ms":4.054776,"p99_ms":4.460363,"step_p50_ms":0.826979,"step_p95_ms":1.035311,"step_p99_ms":1.994163,"combined_us":3976.1542,"main_us":3118.0196,"process_us":4609.375,"allocated_B":1063701.3},"6":{"mode":"unsampled","p50_ms":2.545375,"p95_ms":3.008669,"p99_ms":3.40365,"step_p50_ms":0.677735,"step_p95_ms":1.219677,"step_p99_ms":1.38805,"combined_us":3353.7192,"main_us":2583.6352,"process_us":3828.125,"allocated_B":1064134.5},"7":{"mode":"alpha4","p50_ms":2.891472,"p95_ms":4.319613,"p99_ms":5.210618,"step_p50_ms":0.929743,"step_p95_ms":1.223819,"step_p99_ms":1.330423,"combined_us":3902.4373,"main_us":3072.7337,"process_us":4531.25,"allocated_B":1063274.8},"8":{"mode":"alpha5","p50_ms":2.831513,"p95_ms":4.378561,"p99_ms":5.364249,"step_p50_ms":0.912878,"step_p95_ms":1.364295,"step_p99_ms":2.056742,"combined_us":4145.0417,"main_us":3284.4259,"process_us":4843.75,"allocated_B":1063633.6},"9":{"mode":"alpha4","p50_ms":2.772855,"p95_ms":4.2872,"p99_ms":5.857989,"step_p50_ms":0.819438,"step_p95_ms":1.148941,"step_p99_ms":4.153184,"combined_us":3977.8917,"main_us":3077.193,"process_us":4609.375,"allocated_B":1063572.3},"10":{"mode":"unsampled","p50_ms":3.709759,"p95_ms":4.580003,"p99_ms":5.26496,"step_p50_ms":0.951386,"step_p95_ms":1.255742,"step_p99_ms":1.512526,"combined_us":4204.556,"main_us":3425.0901,"process_us":5000,"allocated_B":1063751.6},"11":{"mode":"alpha5","p50_ms":2.887236,"p95_ms":4.020454,"p99_ms":4.563748,"step_p50_ms":0.7868,"step_p95_ms":1.013138,"step_p99_ms":1.238186,"combined_us":3932.3986,"main_us":3184.3365,"process_us":4531.25,"allocated_B":1063819.6},"12":{"mode":"unsampled","p50_ms":2.623171,"p95_ms":3.346244,"p99_ms":5.349235,"step_p50_ms":0.756454,"step_p95_ms":0.966158,"step_p99_ms":1.768901,"combined_us":3541.2641,"main_us":2761.7715,"process_us":4062.5,"allocated_B":1063903.4},"13":{"mode":"alpha5","p50_ms":4.16388,"p95_ms":5.251954,"p99_ms":7.913811,"step_p50_ms":1.102064,"step_p95_ms":1.275294,"step_p99_ms":1.899832,"combined_us":4851.5358,"main_us":4009.965,"process_us":5703.125,"allocated_B":1063772.6},"14":{"mode":"alpha4","p50_ms":2.844469,"p95_ms":4.293675,"p99_ms":4.521978,"step_p50_ms":0.888103,"step_p95_ms":1.093472,"step_p99_ms":1.483748,"combined_us":3904.3171,"main_us":2994.8803,"process_us":4453.125,"allocated_B":1063374.3},"15":{"mode":"alpha5","p50_ms":2.652331,"p95_ms":4.364342,"p99_ms":4.587426,"step_p50_ms":0.741473,"step_p95_ms":1.23249,"step_p99_ms":2.688896,"combined_us":3921.3708,"main_us":3180.0361,"process_us":4531.25,"allocated_B":1063728.3},"16":{"mode":"alpha4","p50_ms":2.750569,"p95_ms":4.037041,"p99_ms":4.124101,"step_p50_ms":0.87239,"step_p95_ms":1.070797,"step_p99_ms":1.290437,"combined_us":3705.1853,"main_us":2931.5912,"process_us":4218.75,"allocated_B":1063147.2},"17":{"mode":"unsampled","p50_ms":2.582787,"p95_ms":4.120005,"p99_ms":5.804714,"step_p50_ms":0.763786,"step_p95_ms":1.123727,"step_p99_ms":2.819492,"combined_us":3650.077,"main_us":2889.7659,"process_us":4218.75,"allocated_B":1063807.6}},"turn512":{"0":{"mode":"alpha4","p50_ms":6.405562,"p95_ms":7.384169,"p99_ms":14.986919,"step_p50_ms":1.56926,"step_p95_ms":2.166668,"step_p99_ms":3.116404,"combined_us":7088.3202,"main_us":6016.6334,"process_us":8359.375,"allocated_B":1377430.9},"1":{"mode":"alpha5","p50_ms":4.044589,"p95_ms":6.946,"p99_ms":7.255333,"step_p50_ms":1.042786,"step_p95_ms":1.688494,"step_p99_ms":1.705831,"combined_us":5500.3076,"main_us":4545.6312,"process_us":6328.125,"allocated_B":1377737.8},"2":{"mode":"unsampled","p50_ms":4.174277,"p95_ms":6.475168,"p99_ms":7.461398,"step_p50_ms":1.14341,"step_p95_ms":1.674953,"step_p99_ms":2.100564,"combined_us":5755.1077,"main_us":4825.8424,"process_us":6796.875,"allocated_B":1377944.9},"3":{"mode":"alpha5","p50_ms":4.263585,"p95_ms":6.360302,"p99_ms":7.03161,"step_p50_ms":1.105552,"step_p95_ms":1.675774,"step_p99_ms":2.538565,"combined_us":5875.2309,"main_us":4912.302,"process_us":6875,"allocated_B":1377808.5},"4":{"mode":"unsampled","p50_ms":3.735506,"p95_ms":5.962905,"p99_ms":6.627491,"step_p50_ms":0.978788,"step_p95_ms":1.534629,"step_p99_ms":1.656855,"combined_us":4866.3353,"main_us":3956.7811,"process_us":5625,"allocated_B":1377752.2},"5":{"mode":"alpha4","p50_ms":3.782378,"p95_ms":6.118472,"p99_ms":6.26741,"step_p50_ms":0.958226,"step_p95_ms":1.532575,"step_p99_ms":1.577644,"combined_us":4955.4042,"main_us":4066.2506,"process_us":5703.125,"allocated_B":1377549.3},"6":{"mode":"unsampled","p50_ms":3.797471,"p95_ms":6.589643,"p99_ms":10.285468,"step_p50_ms":0.971246,"step_p95_ms":1.65989,"step_p99_ms":1.814747,"combined_us":5426.8066,"main_us":4382.6112,"process_us":6250,"allocated_B":1377941.3},"7":{"mode":"alpha4","p50_ms":3.779826,"p95_ms":5.989315,"p99_ms":6.127683,"step_p50_ms":0.969386,"step_p95_ms":1.53147,"step_p99_ms":1.613303,"combined_us":4809.157,"main_us":3953.8839,"process_us":5468.75,"allocated_B":1377420.6},"8":{"mode":"alpha5","p50_ms":3.806277,"p95_ms":5.841273,"p99_ms":6.52524,"step_p50_ms":0.996126,"step_p95_ms":1.589848,"step_p99_ms":1.765912,"combined_us":4966.6781,"main_us":3961.953,"process_us":5781.25,"allocated_B":1377974.8},"9":{"mode":"alpha4","p50_ms":3.828691,"p95_ms":6.024688,"p99_ms":6.150248,"step_p50_ms":1.041935,"step_p95_ms":1.527204,"step_p99_ms":1.882578,"combined_us":5019.7649,"main_us":4092.573,"process_us":5781.25,"allocated_B":1377455.3},"10":{"mode":"unsampled","p50_ms":3.75517,"p95_ms":6.029726,"p99_ms":7.114676,"step_p50_ms":0.975986,"step_p95_ms":1.520404,"step_p99_ms":1.674925,"combined_us":5020.7353,"main_us":4108.851,"process_us":5859.375,"allocated_B":1377891.9},"11":{"mode":"alpha5","p50_ms":3.665766,"p95_ms":3.83532,"p99_ms":3.925566,"step_p50_ms":0.940743,"step_p95_ms":1.021014,"step_p99_ms":1.133372,"combined_us":4519.6094,"main_us":3701.1809,"process_us":5234.375,"allocated_B":1377653.2},"12":{"mode":"unsampled","p50_ms":4.009771,"p95_ms":6.07219,"p99_ms":7.282693,"step_p50_ms":1.18337,"step_p95_ms":1.558791,"step_p99_ms":3.398486,"combined_us":5275.1934,"main_us":4345.3783,"process_us":6171.875,"allocated_B":1377479.4},"13":{"mode":"alpha5","p50_ms":3.824465,"p95_ms":5.880564,"p99_ms":6.03335,"step_p50_ms":0.93715,"step_p95_ms":1.478737,"step_p99_ms":1.542075,"combined_us":4795.2522,"main_us":3993.3083,"process_us":5546.875,"allocated_B":1377538.1},"14":{"mode":"alpha4","p50_ms":3.823313,"p95_ms":6.047332,"p99_ms":7.264605,"step_p50_ms":1.037704,"step_p95_ms":1.568615,"step_p99_ms":2.084078,"combined_us":5041.477,"main_us":4077.1338,"process_us":5781.25,"allocated_B":1377496.5},"15":{"mode":"alpha5","p50_ms":3.799366,"p95_ms":6.240701,"p99_ms":6.368589,"step_p50_ms":1.040629,"step_p95_ms":1.638694,"step_p99_ms":1.750227,"combined_us":5358.1369,"main_us":4404.3439,"process_us":6171.875,"allocated_B":1377920.4},"16":{"mode":"alpha4","p50_ms":3.645942,"p95_ms":6.121607,"p99_ms":6.387347,"step_p50_ms":0.973377,"step_p95_ms":1.606234,"step_p99_ms":1.6557,"combined_us":4883.99,"main_us":4025.8623,"process_us":5781.25,"allocated_B":1377448.3},"17":{"mode":"unsampled","p50_ms":3.600484,"p95_ms":6.107601,"p99_ms":6.732272,"step_p50_ms":0.910171,"step_p95_ms":1.511497,"step_p99_ms":1.697998,"combined_us":5038.8711,"main_us":4200.8038,"process_us":5781.25,"allocated_B":1377802.9}}},"pairs":{"villagers":{"alpha4":[[0,1],[5,3],[7,8],[9,11],[14,13],[16,15]],"unsampled":[[2,1],[4,3],[6,8],[10,11],[12,13],[17,15]]},"fixed":{"alpha4":[[0,1],[5,3],[7,8],[9,11],[14,13],[16,15]],"unsampled":[[2,1],[4,3],[6,8],[10,11],[12,13],[17,15]]},"churn":{"alpha4":[[0,1],[5,3],[7,8],[9,11],[14,13],[16,15]],"unsampled":[[2,1],[4,3],[6,8],[10,11],[12,13],[17,15]]},"crowd":{"alpha4":[[0,1],[5,3],[7,8],[9,11],[14,13],[16,15]],"unsampled":[[2,1],[4,3],[6,8],[10,11],[12,13],[17,15]]},"turn256":{"alpha4":[[0,1],[5,3],[7,8],[9,11],[14,13],[16,15]],"unsampled":[[2,1],[4,3],[6,8],[10,11],[12,13],[17,15]]},"turn384":{"alpha4":[[0,1],[5,3],[7,8],[9,11],[14,13],[16,15]],"unsampled":[[2,1],[4,3],[6,8],[10,11],[12,13],[17,15]]},"turn512":{"alpha4":[[0,1],[5,3],[7,8],[9,11],[14,13],[16,15]],"unsampled":[[2,1],[4,3],[6,8],[10,11],[12,13],[17,15]]}}};
+const $ = id => document.getElementById(id);
+const version = 5;
+const scenes = {
+  villagers:'48 名村民 · 自主 AI', fixed:'159 个目标 · 静止', churn:'159 个目标 · 小幅移动',
+  crowd:'479 个目标 · 小幅移动', turn256:'256 个目标 · 大幅重排',
+  turn384:'384 个目标 · 大幅重排', turn512:'512 个目标 · 大幅重排'
+};
+const metrics = {
+  p50_ms:'整刻 P50', p95_ms:'整刻 P95', p99_ms:'整刻 P99', step_p50_ms:'重放 P50',
+  step_p95_ms:'重放 P95', step_p99_ms:'重放 P99', combined_us:'合计 CPU',
+  main_us:'主线程 CPU', process_us:'进程 CPU', allocated_B:'分配量'
+};
+const modes = {
+  [current]:'α'+version+' 自适应', [old]:'α'+(version-1)+' 自适应',
+  [control]:version===5 ? 'α5 关闭采样' : 'α6 串行', vanilla:'原版'
+};
+for(const [id, labels] of [['scene',scenes],['metric',metrics],['baseline',{[old]:modes[old],[control]:modes[control]}]]) {
+  for(const [k,v] of Object.entries(labels)) $(id).add(new Option(v,k));
+}
+$('scene').value='turn512';
+$('previous').textContent=modes[old];
+$('other').textContent=modes[control];
+$('current').textContent=modes[current];
+$('pairNow').textContent=modes[current];
+$('protocol').textContent=version===5
+  ? '关闭采样组保留 Alpha 5 的并行排序，仅关闭分段计时。与该组比较可观察本次测试中采样开启前后的差异。'
+  : '串行组保留 Alpha 6 的缓存、增量排序和结果验证，仅由主线程排序。与该组比较可观察调度与后台计算的总影响。';
+
+const count = n => n.toLocaleString('en-US');
+const delta = (a,b) => Number.isFinite(a) && b>0 ? 100*(a/b-1) : null;
+function percent(d) {
+  if(d===null) return '—';
+  if(d===0) return '0.0%';
+  const sign = d<0 ? '−' : '+';
+  return sign+(Math.abs(d)<0.05 ? '&lt;0.05' : Math.abs(d).toFixed(1))+'%';
+}
+function change(a,b) {
+  const d=delta(a,b);
+  const style = d>0 ? 'up' : d<0 ? 'down' : '';
+  return '<span class="'+style+'">'+percent(d)+'</span>';
+}
+const cell = content => '<td>'+content+'</td>';
+const stat = (label, value) => '<div>'+label+'<strong>'+value+'</strong></div>';
+
+function samples(scene, row) {
+  const stages=[
+    ['距离与类型检查','调用','costSamples','keysNs'],
+    ['排序验证','调用','costSamples','verifyNs'],
+    ['本地排序','主线程排序','rankSamples','rankNs'],
+    ['后台未命中后重算','主线程重算','retrySamples','retryNs'],
+    ['构建快照与准备任务','提交批次','waveSamples','snapshotNs'],
+    ['提交线程池','提交批次','waveSamples','submitNs'],
+    ['提交至线程开始执行','工作线程分片','laneSamples','queueNs'],
+    ['后台计算','已计算任务','workSamples','workNs'],
+    ['其中已采用的后台计算','已采用任务','adoptedSamples','adoptedNs']
+  ];
+  $('sampleText').textContent = scenes[scene]+'。'+(row.costSamples
+    ? '每 127 次调用和每 17 个成功提交的批次各抽取一次。无样本时用横线表示。'
+    : '本场景没有计时样本。横线表示无法估算耗时。');
+  $('samples').innerHTML=stages.map(([name,unit,key,ns])=>{
+    const avg=row[key] ? (row[ns]/row[key]/1000).toFixed(3) : '—';
+    return '<tr>'+[name,unit,count(row[key]),avg].map(cell).join('')+'</tr>';
+  }).join('');
+}
+
+function draw() {
+  const scene=$('scene').value, base=$('baseline').value;
+  for(const option of $('metric').options)
+    option.disabled=scene==='villagers' && option.value.startsWith('step');
+  if($('metric').selectedOptions[0].disabled) $('metric').value='p50_ms';
+  const key=$('metric').value;
+  const ms=key.endsWith('_ms'), bytes=key==='allocated_B';
+  const unit=ms?'毫秒':bytes?'KiB / 刻':'微秒 / 刻';
+  const metric=metrics[key]+' · '+unit;
+  const fmt = row => Number.isFinite(row[key]) ? (row[key]/(bytes?1024:1)).toFixed(ms?3:1) : '—';
+  const group=values[scene], now=group[current], ref=group[base];
+  const comparisons=pairs[scene][base].map(([a,b])=>[a,b,windows[scene][a],windows[scene][b]]);
+  const lower=comparisons.filter(([,,a,b])=>b[key]<a[key]).length;
+  const higher=comparisons.filter(([,,a,b])=>b[key]>a[key]).length;
+  $('stats').innerHTML=stat('α'+version+' 自适应',fmt(now))+stat('较 '+modes[base],change(now[key],ref[key]))+stat('下降窗口',lower+' / 6');
+  $('title').textContent=metric;
+  const peak=Math.max(...Object.values(group).map(r=>r[key]));
+  $('bars').innerHTML=Object.entries(modes).map(([m,label])=>{
+    const row=group[m], width=peak>0 ? 100*row[key]/peak : 0;
+    const track='<div class="track"><i style="width:'+width+'%"></i></div>';
+    return '<div class="row">'+label+track+'<b>'+fmt(row)+'</b></div>';
+  }).join('');
+  const usage=now.submitted?(100*now.parallelUsed/now.submitted).toFixed(1)+'%':'—';
+  const costs=[
+    ['提交 / 采用',count(now.submitted)+' / '+count(now.parallelUsed)],
+    ['采用率',usage], ['未及时完成 / 失效',count(now.late)+' / '+count(now.invalid)],
+    ['后台 CPU / 刻',now.workers_us.toFixed(1)+' μs'],
+    ['合计 CPU 较对照',change(now.combined_us,ref.combined_us)]
+  ];
+  $('cost').innerHTML=costs.map(([label,value])=>'<div>'+label+'<b>'+value+'</b></div>').join('');
+  const dispatch=!now.submitted?'本场景未提交后台任务，差异不能归因于并行计算。'
+    : !now.parallelUsed?'后台结果均未采用。':'单批实际采用的结果最多来自 '+now.contributors+' 个工作线程。';
+  $('note').textContent=metrics[key]+' 相对 '+modes[base]+' 在 '+lower+' 组下降，'+higher+' 组上升。'+dispatch;
+  $('caption').textContent=metric+'。数值越低越好。点击场景名称可切换图表。';
+  $('vs').textContent='较 '+modes[base];
+  $('all').innerHTML=Object.entries(scenes).map(([s,name])=>{
+    const r=values[s], x=r[current][key];
+    const button='<button type="button" data-id="'+s+'">'+name+'</button>';
+    const cells=[button,fmt(r[old]),fmt(r[control]),fmt(r[current]),change(x,r[base][key]),fmt(r.vanilla),change(x,r.vanilla[key])];
+    return '<tr class="'+(scene===s?'selected':'')+'">'+cells.map(cell).join('')+'</tr>';
+  }).join('');
+  $('pairText').textContent=scenes[scene]+'，'+metric+'。窗口号按对照组与本版的顺序列出。正值表示本版成本上升。';
+  $('pairBase').textContent=modes[base];
+  $('pairs').innerHTML=comparisons.map(([a,b,u,v],i)=>{
+    const changes=[key,'p99_ms','combined_us','allocated_B'].map(k=>change(v[k],u[k]));
+    const cells=[(i+1)+' · '+a+' / '+b,fmt(u),fmt(v),...changes];
+    return '<tr>'+cells.map(cell).join('')+'</tr>';
+  }).join('');
+  samples(scene,now);
+}
+for(const input of document.querySelectorAll('select')) input.onchange=draw;
+$('all').onclick=e=>{
+  if(!e.target.dataset.id) return;
+  $('scene').value=e.target.dataset.id;
+  draw();
+  $('scene').focus();
+  $('scene').scrollIntoView({block:'center'});
+};
+draw();
+</script>
+</body>
+</html>

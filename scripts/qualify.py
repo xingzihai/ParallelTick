@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Collect or verify portable build, GameTest, SRG and integrated-client markers."""
+import argparse
+from pathlib import Path
+import re
+from zipfile import ZipFile
+
+from verify import check_extras, check_jar, digest, require
+
+FILES = ('build', 'qa', 'off', 'active', 'pack', 'client', 'client-off')
+CLOSED = 'ParallelTick L4 session closed'
+SAVED = 'All dimensions are saved'
+REDSTONE = ('PT_REDSTONE ticks=40 hopper=0 barrel=4 transferTicks=9,17,25,37 '
+            'pistonExtendedAt8=true pistonRetractedAt16=true')
+
+
+def read(path):
+    text = path.read_text(encoding='utf-8')
+    require(not re.search(r'BUILD FAILED|GAME TESTS FAILED|[1-9]\d* required tests? failed', text),
+            f'Failed run: {path}')
+    return text.splitlines()
+
+
+def extract(raw, clients, number):
+    """Do not copy machine paths, Java options, launcher output or chat into the archive."""
+    results = {}
+    for key in ('build', 'qa', 'off'):
+        lines = []
+        for row in read(raw / (key + '.log')):
+            line = row.split('[STDOUT]: ', 1)[-1]
+            if line.startswith(('PT_', 'BUILD SUCCESSFUL')) or re.match(
+                    r'\w+Test passed\b|> Task :forge-1\.20\.1:\w*[Pp]erformanceCheck\b', line):
+                lines.append(line)
+            elif ' required tests passed' in row or CLOSED in row:
+                lines.append(row.rsplit(']: ', 1)[-1])
+        results[key] = lines
+    for key in ('active', 'pack'):
+        results[key] = read(raw / 'srg' / key / 'measurements.txt')
+    for arm, key in [('on', 'client'), ('off', 'client-off')]:
+        lines = []
+        for row in read(clients / f'a{number}-{arm}' / 'summary.txt'):
+            for marker in ('PTCLIENT ', 'ParallelTick | done frames=', CLOSED, SAVED):
+                if marker in row:
+                    line = row[row.index(marker):]
+                    # The game echoes the same completed frame report to chat twice.
+                    if not (marker.startswith('ParallelTick |') and line in lines):
+                        lines.append(line)
+                    break
+        results[key] = lines
+    return results
+
+
+def one(lines, prefix):
+    found = [line for line in lines if line == prefix or line.startswith(prefix + ' ')]
+    require(len(found) == 1, f'Expected one {prefix}, got {len(found)}')
+    return found[0]
+
+
+def exact(lines, *expected):
+    for marker in expected:
+        require(lines.count(marker) == 1, 'Missing or duplicate ' + marker)
+
+
+def fields(line):
+    return dict(token.split('=', 1) for token in line.split() if '=' in token)
+
+
+def status(line, enabled, reason='jvm-off'):
+    data = fields(line)
+    require(data['live'] == str(enabled).lower() and data['reason'] == ('verified' if enabled else reason)
+            and data['faults'] == '0', 'Unexpected status in ' + line)
+    require(0 <= int(data['parallelUsed']) <= int(data['submitted']), 'Unexpected adoption count')
+    require(int(data['applied']) == sum(int(data[k]) for k in ('direct', 'reused', 'parallelUsed')),
+            'Inconsistent call breakdown')
+    require(data['costSampling'] == str(enabled).lower() and min(int(data['costSamples']),
+            int(data['waveSamples'])) >= 0, 'Unexpected sampling state')
+    if not enabled:
+        require(all(data[k] == '0' for k in ('applied', 'submitted', 'orderThreads', 'parallelUsed',
+                'costSamples', 'waveSamples')),
+                'Unexpected optimized work after veto')
+    return data
+
+
+def check_build(lines, number):
+    suites = ('Compatibility', 'FrameWindow', 'Prediction', 'Probe', 'Session',
+              'ShadowVerifier', 'SnapshotCheck', 'StableOrder', 'Timings')
+    for name in suites:
+        one(lines, name + 'Test passed')
+    for task in ('performanceCheck', 'orderPerformanceCheck', 'probePerformanceCheck'):
+        one(lines, '> Task :forge-1.20.1:' + task)
+    one(lines, 'BUILD SUCCESSFUL')
+    exact(lines, 'PT_COST_TEST phases=512 lanes=2 disabled=true')
+    if number == 6:
+        one(lines, 'PT_POLICY_TEST')
+    require(one(lines, 'PT_INCREMENTAL').startswith(
+        'PT_INCREMENTAL exhaustive=59049 sizes=511 reverse=true ties=true '), 'Incremental order coverage')
+    exact(lines, 'PT_RUNS cases=6132 lengths=511 run=8', 'PT_BUDGET cases=960 exactCutoff=true')
+
+
+def check_natural(lines, enabled):
+    require(sum(line.startswith('PT_NATURAL ') for line in lines) == 3, 'Natural AI scenes')
+    for scene, villagers, animals, counter in [('village', 12, 0, 'bypass'),
+                                              ('trading', 144, 0, 'applied'),
+                                              ('farm', 8, 96, 'fallback')]:
+        row = fields(one(lines, 'PT_NATURAL scene=' + scene))
+        require((int(row['ticks']), int(row['villagers']), int(row['animals']), int(row['candidates']))
+                == (60, villagers, animals, villagers + animals - 1), scene + ' population or duration')
+        require(row['live'] == str(enabled).lower() and row['faults'] == row['mismatches'] == '0'
+                and int(row['checks']) >= villagers and int(row['peak']) > 0, scene + ' AI results')
+        counts = [int(row[k]) for k in ('applied', 'bypass', 'fallback', 'submitted', 'parallelUsed')]
+        require(min(counts) >= 0 and int(row['parallelUsed']) <= int(row['submitted']), scene + ' counters')
+        require(int(row[counter]) > 0 if enabled else not any(counts), scene + ' unexpected execution path')
+
+
+def check_server(lines, enabled):
+    live = str(enabled).lower()
+    one(lines, 'BUILD SUCCESSFUL')
+    one(lines, 'All 12 required tests passed')
+    exact(lines, CLOSED, REDSTONE, 'PT_CADENCE interval=20 checks=96 dispatch=' + live,
+          'PT_GATE checks=256 easyBatches=0 hardDispatch=' + live,
+          'PT_NAVIGATION searches=3 wallAvoided=true offRouteShortcut=true',
+          'PT_COLLISION frames=3 queries=9 staleRejected=2 orderMismatches=0',
+          'PT_QUIET isolatedBatches=0 settledBatches=0',
+          'PT_BATCH workers=2 batches=6 accepted=2 stale=4 queries=768 mismatches=0')
+    status(one(lines, 'PT_LIVE calls=73'), enabled)
+    wave = status(one(lines, 'PT_WAVE checks=640 replacements=8'), enabled)
+    require((int(wave['batches']) > 0) == enabled, 'Unexpected cohort dispatch')
+    for marker in ('PT_PROFILE', 'PT_EXPIRY', 'PT_DENSE'):
+        require('profile=done ticks=20/20' in one(lines, marker), marker)
+    check_natural(lines, enabled)
+
+
+def check_client(lines, enabled, version):
+    exact(lines, 'PTCLIENT creating version=' + version, 'PTCLIENT ready',
+          'PTCLIENT paused frames=30 stable=true', 'PTCLIENT easy=279 checks=3072 submitted=0',
+          CLOSED, SAVED, 'PTCLIENT done')
+    require(re.search(r'\bgaps=[1-9]\d*\b', one(lines, 'ParallelTick | done frames=600/600')),
+            'No frame gap recorded')
+    dense = fields(one(lines, 'PTCLIENT dense=279 checks=6144'))
+    used, contributors = int(dense['adopted']), int(dense['contributors'])
+    require(dense['faults'] == '0' and ((0 < used <= 3072 and contributors == 2)
+            if enabled else used == contributors == 0), 'Integrated worker adoption')
+    sensors = status(one(lines, 'PTCLIENT sensors=64'), enabled)
+    require(int(sensors['verified']) >= 352 and int(sensors['parallelUsed']) == used,
+            'Incomplete client checks')
+    if enabled:
+        require(int(sensors['costSamples']) > 0, 'Missing integrated cost samples')
+
+
+def check_srg(lines, active, version, sha, entries):
+    exact(lines, 'variant active checks 2' if active else 'variant pack checks 6',
+          f'artifact paralleltick-forge-1.20.1-{version}.jar {sha}', REDSTONE, 'verified',
+          'PT_TRACE ticks=100 count=64 move=30 replace=60 overlap=80 orderHash=526cf3e05aaa1785')
+    lab = status(one(lines, 'PT_LABSTATUS'), active, 'unverified-mods')
+    if active:
+        overlay = f'ORIGINAL {sha} unchanged entries {entries} test entries'
+        require(int(one(lines, overlay).split()[-1]) > 0 and int(lab['applied']) > 0
+                and int(lab['rejected']) > 0, 'SRG overlay or active sorting')
+    else:
+        exact(lines, 'PT_ANIMAL entity=twilightforest:deer tick=20 found=true',
+              'PT_CREATE motor=16.0 shaft=16.0 tick=20', 'PT_CREATE shaft=0.0 tick=40')
+        mods = set(fields(one(lines, 'PT_COMPAT'))['mods'].split(','))
+        require({'minecraft@1.20.1', 'forge@47.4.10', 'paralleltick@' + version, 'create@6.0.8',
+                 'twilightforest@4.3.2508', 'modernfix@5.28.14+mc1.20.1', 'ferritecore@6.0.1'} <= mods,
+                'Unexpected compatibility pack')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('folder', type=Path, help='Archive directory named 1.1.0-alpha.5 or 1.1.0-alpha.6')
+    parser.add_argument('--jar', type=Path, required=True)
+    parser.add_argument('--collect', type=Path, help='Raw build.log, qa.log, off.log and srg/ directory')
+    parser.add_argument('--clients', type=Path, help='Parent of a5-on and a5-off (or a6-on and a6-off)')
+    args = parser.parse_args()
+    version = args.folder.name
+    if not re.fullmatch(r'1\.1\.0-alpha\.[456]', version):
+        parser.error('Expected an Alpha 4, 5 or 6 archive directory')
+    if bool(args.collect) != bool(args.clients):
+        parser.error('Use --collect and --clients together')
+    number = int(version[-1])
+    check_jar(args.jar, args.folder / 'core', version)
+    if number == 4:
+        require(not args.collect, 'Alpha 4 archive is read-only')
+        check_extras(args.folder, args.jar, True)
+    else:
+        checks = args.folder / 'checks'
+        if args.collect:
+            records = extract(args.collect, args.clients, number)
+        else:
+            records = {key: read(checks / (key + '.txt')) for key in FILES}
+        check_build(records['build'], number)
+        with ZipFile(args.jar) as jar:
+            entries = len(jar.namelist())
+            require('dev/paralleltick/core/live/SortCosts.class' in jar.namelist(), 'Missing SortCosts')
+        for enabled in (True, False):
+            check_server(records['qa' if enabled else 'off'], enabled)
+            check_client(records['client' if enabled else 'client-off'], enabled, version)
+            check_srg(records['active' if enabled else 'pack'], enabled, version, digest(args.jar), entries)
+        if args.collect:
+            # Publish only fully verified markers; never replace an earlier test run.
+            checks.mkdir(exist_ok=False)
+            for key, lines in records.items():
+                (checks / (key + '.txt')).write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    print('Verified', version, digest(args.jar))
+
+
+if __name__ == '__main__':
+    main()

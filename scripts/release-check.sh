@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 1.1 qualification. Run measured controls sequentially in independent JVMs.
+# Run the Mojang control and the three-way Forge crossover sequentially.
 set -euo pipefail
 if (( $# < 2 || $# > 3 )) || [[ $# == 3 && $3 != --offline ]]; then
     echo 'Usage: bash scripts/release-check.sh SERVER_JAR NEW_DIRECTORY [--offline]' >&2
@@ -21,23 +21,26 @@ flags=(--no-daemon --console=plain)
 if [[ ${3:-} == --offline ]];then flags+=(--offline -x downloadAssets -x extractNatives);fi
 ./gradlew "${flags[@]}" clean build |& tee "$out/build.log"
 cp forge-1.20.1/build/libs/paralleltick-forge-*.jar "$out/"
-python3 -B scripts/scale.py "$out/scale" --server "$server" "${@:3}"
-python3 -B scripts/scale_report.py "$out/scale" --create "$out/results"
-cp -r forge-1.20.1/build/reports/benchmark "$out/results/core"
-python3 -B scripts/scale_report.py "$out/results" --jar "$out"/paralleltick-forge-*.jar
-python3 -B scripts/crossover.py "$out/comparison" "${@:3}"
-python3 -B scripts/crossover.py "$out/comparison" --create "$out/results/cross"
-bash scripts/rank-check.sh > "$out/results/rank.csv"
-for mode in live off;do
+version=$(sed -n 's/^modVersion=//p' gradle.properties)
+archive="$out/results/$version"
+mkdir -p "$archive"
+cp -r forge-1.20.1/build/reports/benchmark "$archive/core"
+python3 -B scripts/scale.py "$out/control" --variants vanilla --server "$server" "${@:3}"
+python3 -B scripts/vanilla_report.py "$out/control" --create "$archive/vanilla"
+python3 -B scripts/paired.py "$out/paired" "${@:3}"
+python3 -B scripts/paired.py "$out/paired" --create "$archive/paired"
+python3 -B scripts/paired.py "$archive/paired" --check
+for mode in qa off;do
     extra=()
     if [[ $mode == off ]];then extra+=(-PdisableLive); fi
-    ./gradlew "${flags[@]}" -PgameTests "${extra[@]}" :forge-1.20.1:runGameTestServer > "$out/$mode-qa.log" 2>&1
-    grep -q '^PT_WAVE checks=640 replacements=8 .*faults=0' "$out/$mode-qa.log"
+    ./gradlew "${flags[@]}" -PgameTests "${extra[@]}" :forge-1.20.1:runGameTestServer > "$out/$mode.log" 2>&1
+    grep -q '^PT_WAVE checks=640 replacements=8 .*faults=0' "$out/$mode.log"
+    test "$(grep -c '^PT_NATURAL .*faults=0 mismatches=0' "$out/$mode.log")" -eq 3
     dispatch=true
     if [[ $mode == off ]];then dispatch=false;fi
-    grep -q "^PT_GATE checks=256 easyBatches=0 hardDispatch=$dispatch" "$out/$mode-qa.log"
-    grep -q '^PT_BATCH workers=2 batches=6 accepted=2 stale=4 queries=768 mismatches=0' "$out/$mode-qa.log"
-    grep -q "^PT_CADENCE interval=20 checks=96 dispatch=$dispatch" "$out/$mode-qa.log"
-    grep -q '^PT_QUIET isolatedBatches=0 settledBatches=0' "$out/$mode-qa.log"
-    grep -q 'All 11 required tests passed' "$out/$mode-qa.log"
+    grep -q "^PT_GATE checks=256 easyBatches=0 hardDispatch=$dispatch" "$out/$mode.log"
+    grep -q '^PT_BATCH workers=2 batches=6 accepted=2 stale=4 queries=768 mismatches=0' "$out/$mode.log"
+    grep -q "^PT_CADENCE interval=20 checks=96 dispatch=$dispatch" "$out/$mode.log"
+    grep -q '^PT_QUIET isolatedBatches=0 settledBatches=0' "$out/$mode.log"
+    grep -q 'All 12 required tests passed' "$out/$mode.log"
 done

@@ -50,6 +50,13 @@ public final class PredictionPool implements AutoCloseable {
         private int count;
         private boolean sealed;
         private volatile boolean cancelled;
+        private SortCosts.Workers sample;
+        private long dispatch;
+
+        public void sampleTo(SortCosts.Workers sink) {
+            if (sealed) throw new IllegalStateException("Frame sealed");
+            sample = sink;
+        }
 
         public Frame(int capacity) {
             if (capacity < 3 || capacity > Prediction.LIMIT + 1) throw new IllegalArgumentException("Size");
@@ -104,7 +111,9 @@ public final class PredictionPool implements AutoCloseable {
         private boolean repaired;
         private volatile Prediction result;
         private volatile boolean abandoned, missing;
-        private long worker;
+        private long worker, elapsed;
+        // Only read after acquiring the non-null volatile result.
+        public long elapsedNs() { return result == null ? 0 : elapsed; }
         public Job(int observer, Layout layout) { this(observer, layout, null); }
         public Job(int observer, Layout layout, Prediction prior) {
             this.prior = prior;
@@ -128,6 +137,7 @@ public final class PredictionPool implements AutoCloseable {
         frame.sealed = true;
         int lanes = Math.min(workers,n);
         if (executor.isShutdown() || executor.getQueue().remainingCapacity() < lanes) return false;
+        if (frame.sample != null) frame.dispatch = System.nanoTime();
         try {
             for (int lane = 0; lane < lanes; lane++) {
                 final int first = lane;
@@ -148,13 +158,23 @@ public final class PredictionPool implements AutoCloseable {
     private static final ThreadLocal<Scratch> LOCAL = ThreadLocal.withInitial(Scratch::new);
 
     private void run(Frame frame, Job[] jobs, int first, int stride) {
+        SortCosts.Workers sample = frame.sample;
+        long delay = sample == null ? 0 : System.nanoTime() - frame.dispatch;
+        long compute = 0;
+        int measured = 0;
         try {
             Scratch local = LOCAL.get();
             for (int i = first; i < jobs.length && !frame.cancelled; i += stride) {
                 Job job = jobs[i];
                 if (job.abandoned) continue;
                 long before = local.work.repairs();
+                long start = sample == null ? 0 : System.nanoTime();
                 Prediction answer = frame.estimate(job, local.keys, local.work);
+                if (sample != null) {
+                    job.elapsed = System.nanoTime() - start;
+                    compute += job.elapsed;
+                    measured++;
+                }
                 if (answer == null) {
                     job.missing = true;
                     continue;
@@ -168,6 +188,8 @@ public final class PredictionPool implements AutoCloseable {
         } catch (RuntimeException | LinkageError failure) {
             failures.increment();
             frame.cancel();
+        } finally {
+            if (sample != null) sample.record(delay, measured, compute);
         }
     }
     public int activeWorkers() { return executor.getPoolSize(); }

@@ -2,8 +2,8 @@
 # Recompute all shipped tables from their archived source logs without starting Minecraft.
 set -euo pipefail
 if (( $# > 1 )); then echo 'Usage: bash scripts/check-archive.sh [DELIVERED_JAR]' >&2; exit 2;fi
-extra=(--jar artifacts/1.1.0-alpha.4/paralleltick-forge-1.20.1-1.1.0-alpha.4.jar)
-if (( $# == 1 ));then extra=(--jar "$(realpath "$1")");fi
+extra=()
+if (( $# == 1 ));then extra=("$(realpath "$1")");fi
 cd "$(dirname "$0")/.."
 m=docs/measurements/1.1.0-alpha.3
 for n in 1 2; do
@@ -21,7 +21,20 @@ for group in vanilla previous; do
     cmp "$m/$group.log" "$m/pilot/short/$group.log"
 done
 python3 -B scripts/report.py --check
-python3 -B scripts/scale_report.py docs/measurements/1.1.0-alpha.4 --check-qa "${extra[@]}"
+python3 -B scripts/scale_report.py docs/measurements/1.1.0-alpha.4 --check-qa --jar artifacts/1.1.0-alpha.4/*.jar
 python3 -B scripts/crossover.py docs/measurements/1.1.0-alpha.4/cross --check
 python3 -B scripts/scale_chart.py --check
 sha256sum -c artifacts/1.1.0-alpha.{3,4}/SHA256SUMS
+current=$(sed -n 's/^modVersion=//p' gradle.properties)
+for n in $(seq 5 "${current##*.}"); do
+    version="1.1.0-alpha.$n"
+    folder="docs/measurements/$version"
+    jar="artifacts/$version/paralleltick-forge-1.20.1-$version.jar"
+    if [[ $version == "$current" && ${#extra[@]} == 1 ]]; then jar="${extra[0]}"; fi
+    grep -qx "PTSCALE,paired$n" "$folder/paired/paired.log"
+    python3 -B scripts/vanilla_report.py "$folder/vanilla"
+    python3 -B scripts/paired.py "$folder/paired" --check
+    python3 -B scripts/qualify.py "$folder" --jar "$jar"
+    python3 -B scripts/paired_chart.py "$folder" --check
+    sha256sum -c "artifacts/$version/SHA256SUMS"
+done

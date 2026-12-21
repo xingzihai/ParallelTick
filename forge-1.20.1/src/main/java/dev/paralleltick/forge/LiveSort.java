@@ -2,6 +2,7 @@ package dev.paralleltick.forge;
 
 import dev.paralleltick.core.client.RenderBudget;
 import dev.paralleltick.core.live.Prediction;
+import dev.paralleltick.core.live.SortCosts;
 import dev.paralleltick.core.live.PredictionPool;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -28,6 +29,8 @@ public final class LiveSort {
     private final MinecraftServer server;
     private final PredictionPool pool;
     private final String reason;
+    private final SortCosts costs;
+    private boolean measuredWave;
     private final LinkedHashMap<Integer, Slot> slots = new LinkedHashMap<>(64, .75f, true);
     private final double[] keys = new double[Prediction.LIMIT];
     private final int[] ids = new int[Prediction.LIMIT];
@@ -62,6 +65,8 @@ public final class LiveSort {
         if (veto == null && !Installed.class.isAssignableFrom(NearestLivingEntitySensor.class))
             veto = "not-injected";
         reason = veto == null ? "verified" : veto;
+        costs = new SortCosts(veto == null && Boolean.parseBoolean(
+                System.getProperty("paralleltick.costSampling", "true")));
         pool = veto == null && workers > 0 ? new PredictionPool(workers) : null;
         lastTick = server.getTickCount();
     }
@@ -83,6 +88,11 @@ public final class LiveSort {
 
     private boolean enabled() { return !suspended && reason.equals("verified"); }
 
+    public static String costReport() {
+        LiveSort s = LOCAL.get();
+        return s == null ? "inactive" : s.costs.stats();
+    }
+
     public static String stats() {
         LiveSort s = LOCAL.get();
         if (s == null) return "live=false reason=inactive";
@@ -97,6 +107,7 @@ public final class LiveSort {
                 + " batches=" + s.batches + " late=" + s.late + " invalid=" + s.invalid
                 + " cooldowns=" + s.cooldowns + " maxContributors=" + s.maxContributors
                 + " completed=" + (s.pool == null ? 0 : s.pool.completed())
+                + " " + s.costs.stats()
                 + " policy=" + (!s.enabled() ? "off" : s.pool == null ? "serial" : "adaptive");
     }
 
@@ -175,6 +186,8 @@ public final class LiveSort {
         }
         int interval = now - slot.seen;
         slot.seen = now;
+        boolean sample = costs.call();
+        long start = sample ? System.nanoTime() : 0;
         for (int i = 0; i < n; ++i) {
             LivingEntity candidate = list.get(i);
             Class<?> type = candidate.getClass();
@@ -188,11 +201,18 @@ public final class LiveSort {
             keys[i] = observer.distanceToSqr(candidate);
         }
 
+        if (sample) {
+            long next = System.nanoTime();
+            costs.keys(next-start);
+            start = next;
+        }
         boolean dense = pool != null && n >= MIN_PARALLEL;
         Prediction order = slot.order;
         PredictionPool.Job job = slot.job;
         slot.job = null;
-        if (order != null && order.validFor(keys,n)) {
+        boolean reuse = order != null && order.validFor(keys,n);
+        if (sample) costs.validation(System.nanoTime()-start);
+        if (reuse) {
             slot.lastSortExpensive = false;
             if (job != null) job.abandon();
             reused++;
@@ -212,7 +232,11 @@ public final class LiveSort {
             boolean staleLayout = false;
             boolean repaired;
             order = job == null ? null : job.poll();
-            if (order != null && order.validFor(keys,n)) {
+            if (sample) start = System.nanoTime();
+            boolean adopt = order != null && order.validFor(keys,n);
+            if (sample && order != null) costs.validation(System.nanoTime()-start);
+            if (adopt) {
+                if (measuredWave) costs.adopted(job.elapsedNs());
                 parallel++;
                 repaired = job.repaired();
                 if (repaired) parallelRepairs++;
@@ -228,9 +252,16 @@ public final class LiveSort {
                     staleLayout = order != null || job.missing();
                 }
                 long before = work.repairs();
+                if (sample) start = System.nanoTime();
                 order = work.rank(keys, n, slot.order);
+                if (sample) {
+                    long end = System.nanoTime();
+                    costs.rank(end-start, job != null);
+                    start = end;
+                }
                 repaired = work.repairs() != before;
                 if (!order.validFor(keys, n)) throw new IllegalStateException("Invalid local permutation");
+                if (sample) costs.validation(System.nanoTime()-start);
                 direct++;
             }
             // First sightings and size changes cannot tell us the cost of
@@ -282,6 +313,8 @@ public final class LiveSort {
             finishWave();
             return;
         }
+        boolean sample = costs.sampleWave();
+        long start = sample ? System.nanoTime() : 0;
         var data = new PredictionPool.Frame(list.size()+1);
         data.add(observer.getId(),observer.getX(),observer.getY(),observer.getZ());
         for (int i = 0; i < list.size(); i++) {
@@ -304,11 +337,15 @@ public final class LiveSort {
             finishWave();
             return;
         }
+        if (sample) data.sampleTo(costs.sink());
+        long built = sample ? System.nanoTime() : 0;
         if (!pool.submit(data,jobs,count)) {
             dropped++;
             finishWave();
             return;
         }
+        costs.submitted(built-start, sample ? System.nanoTime()-built : 0);
+        measuredWave = sample;
         frame = data;
         for (int i = 0; i < count; i++) targets[i].job = jobs[i];
         batches++;

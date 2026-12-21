@@ -19,7 +19,25 @@ def replace(file, old, new):
     file.write_text(s.replace(old,new),encoding='utf-8')
 
 
+def restore4(base):
+    """Restore the pre-instrumentation entry point and algorithms for historical replays."""
+    frozen=ROOT/'bench/prior/a4'
+    forge=base/'forge-1.20.1/src/main/java/dev/paralleltick/forge'
+    live=base/'core/src/main/java/dev/paralleltick/core/live'
+    for line in (frozen/'SHA256SUMS').read_text().splitlines():
+        sha, name = line.split()
+        f=frozen/name
+        if hashlib.sha256(f.read_bytes()).hexdigest()!=sha:
+            raise ValueError(name)
+        shutil.copyfile(f,(forge if name in ['LiveSort.java','ParallelTick.java'] else live)/name)
+    for name in ['SortCosts.java','DispatchPolicy.java']:
+        (live/name).unlink(missing_ok=True)
+    version=next(v for v in (base/'gradle.properties').read_text().splitlines() if v.startswith('modVersion='))
+    replace(base/'gradle.properties',version,'modVersion=1.1.0-alpha.4')
+
+
 def restore3(base):
+    restore4(base)
     forge = base/'forge-1.20.1'
     frozen = ROOT/'bench/prior/a3'
     for line in (frozen/'SHA256SUMS').read_text().splitlines():
@@ -41,6 +59,8 @@ def stage(base, label):
     forge = base/'forge-1.20.1'
     if label=='alpha3':
         restore3(base)
+    elif label in ('alpha4','reverse','cross'):
+        restore4(base)
     bench = forge/'src/benchmark/java/dev/paralleltick/benchmark'
     for fixture in (bench/'ForgeFixture.java',base/'vanilla-bench/VanillaBench.java'):
         replace(fixture,'case "fixed", "moving", "churn", "crowd"', 'case "fixed", "churn", "crowd", "turn256", "turn384", "turn512"')

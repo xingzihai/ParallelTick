@@ -140,7 +140,47 @@ public final class PredictionTest {
         System.out.println("PT_RUNS cases=" + samples + " lengths=511 run=8");
     }
 
+    private static void sampling() throws Exception {
+        var off = new SortCosts(false);
+        var on = new SortCosts(true);
+        boolean[] positions = new boolean[512];
+        for (int i = 0; i < 127*512; i++) {
+            check(!off.call() && !off.sampleWave());
+            off.submitted(6,8);
+            check(on.sampleWave() == (i%17==0));
+            on.submitted(6,8);
+            if (on.call()) {
+                check(!positions[i%512]);
+                positions[i%512] = true;
+                on.keys(2);
+                on.validation(4);
+                on.rank(9,true);
+            }
+        }
+        check(off.stats().contains("costSamples=0 waveSamples=0"));
+        check(on.stats().contains("costSamples=512 waveSamples=3825 keysNs=1024 verifyNs=2048"));
+        check(on.stats().contains("retrySamples=512 retryNs=4608"));
+        var sample = new SortCosts(true);
+        try (var pool = new PredictionPool(2)) {
+            var f = frame(new int[]{4,7});
+            f.sampleTo(sample.sink());
+            var layout = new PredictionPool.Layout(new int[]{4,7},2);
+            var a = new PredictionPool.Job(-1,layout);
+            var b = new PredictionPool.Job(-1,layout);
+            check(pool.submit(f,new PredictionPool.Job[]{a,b},2));
+            long until = System.nanoTime()+2_000_000_000L;
+            while (!sample.stats().contains("laneSamples=2 ") && System.nanoTime()-until < 0) Thread.sleep(1);
+            check(sample.stats().contains("workSamples=2 "));
+            check(a.poll()!=null && b.poll()!=null && a.elapsedNs()>=0 && b.elapsedNs()>=0);
+            check(sample.stats().contains("workNs="+(a.elapsedNs()+b.elapsedNs())+" "));
+            try { f.sampleTo(null); throw new AssertionError("Sample after sealing"); }
+            catch (IllegalStateException expected) { /* publication boundary */ }
+        }
+        System.out.println("PT_COST_TEST phases=512 lanes=2 disabled=true");
+    }
+
     public static void main(String[] args) throws Exception {
+        sampling();
         incremental();
         mergeRuns();
         repairBudget();

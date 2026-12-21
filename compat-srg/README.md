@@ -9,7 +9,7 @@
 ```bash
 ./gradlew clean build
 ./gradlew -PgameTests :forge-1.20.1:runGameTestServer
-bash compat-srg/verify.sh forge-1.20.1/build/libs/paralleltick-forge-1.20.1-1.1.0-alpha.4.jar \
+bash compat-srg/verify.sh forge-1.20.1/build/libs/paralleltick-forge-1.20.1-1.1.0-alpha.5.jar \
     /path/to/local/mods results/srg01 \
     active off deep separate baseline previous pack create twilightforest modernfix ferritecore
 ```
@@ -40,4 +40,4 @@ bash compat-srg/verify.sh forge-1.20.1/build/libs/paralleltick-forge-1.20.1-1.1.
 
 ## 当前覆盖
 
-四个 alpha 分别重跑 active 和 pack。测量标记见各版本 docs/measurements 子目录中的 checks/active.txt 与 checks/pack.txt。其他组合为可运行的扩展用例，1.0 的历史记录见冻结源码。
+各个 alpha 版本分别重跑 active 和 pack。测量标记见各版本 docs/measurements 子目录中的 checks/active.txt 与 checks/pack.txt。其他组合为可运行的扩展用例，1.0 的历史记录见冻结源码。

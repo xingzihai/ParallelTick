@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""Interleave the previous release, current release and one control in one Forge world."""
+import argparse
+import re
+import tempfile
+from pathlib import Path
+
+from scale import ROOT, SCENES, replace, run
+from scale_report import summarize_group
+from verify import FIELDS, check_snapshot, normalize, require, stats, write
+
+# Every mode occurs twice in each position. No adjacent modes are identical.
+ORDERS = ('ABC', 'BCA', 'CAB', 'ACB', 'CBA', 'BAC')
+N, WARM = 128, 32
+CONTROL = """
+    private static boolean previous;
+
+    public static void reset(MinecraftServer server, String mode) {
+        LiveSort.stop(server);
+        EarlierSort.stop(server);
+        System.setProperty("paralleltick.costSampling", mode.equals("unsampled") ? "false" : "true");
+        previous = mode.equals("@OLD@");
+        if (previous) EarlierSort.start(server, 2, null);
+        else LiveSort.start(server, mode.equals("serial") ? 0 : 2, null);
+    }
+
+    public static String stats() {
+        return previous ? EarlierSort.stats() : LiveSort.stats();
+    }
+
+    public static boolean apply(net.minecraft.server.level.ServerLevel level,
+            net.minecraft.world.entity.LivingEntity observer,
+            java.util.List<net.minecraft.world.entity.LivingEntity> candidates) {
+        return previous ? EarlierSort.apply(level,observer,candidates) : LiveSort.apply(level,observer,candidates);
+    }
+}
+"""
+
+
+def arms(version):
+    return ('alpha'+str(version-1), 'alpha'+str(version), 'unsampled' if version==5 else 'serial')
+
+
+def sequence(version):
+    modes = dict(zip('ABC', arms(version)))
+    return [modes[letter] for order in ORDERS for letter in order]
+
+
+def previous(version):
+    frozen = ROOT/'bench/prior'/('a'+str(version-1))
+    names = ['LiveSort.java','Prediction.java','PredictionPool.java']
+    if version==6:
+        names.append('SortCosts.java')
+    manifest = names + (['ParallelTick.java'] if version==5 else [])
+    check_snapshot(frozen,len(manifest))
+    require(set(manifest)=={s.split()[1] for s in (frozen/'SHA256SUMS').read_text().splitlines()},
+            'Unexpected prior source manifest')
+    return {name:(frozen/name).read_text(encoding='utf-8') for name in names}
+
+
+def adapt(base):
+    prop = (base/'gradle.properties').read_text()
+    version = re.findall(r'^modVersion=1\.1\.0-alpha\.([56])$',prop,re.M)
+    require(len(version)==1,'Expected Alpha 5 or 6')
+    v = int(version[0])
+    src = base/'forge-1.20.1/src'
+    main = src/'main/java/dev/paralleltick/forge'
+    bench = src/'benchmark/java/dev/paralleltick'
+    old = bench/'earlier'
+    old.mkdir()
+    for name,source in previous(v).items():
+        source = source.replace('dev.paralleltick.core.live','dev.paralleltick.earlier')
+        if name=='LiveSort.java':
+            source = source.replace('LiveSort','EarlierSort').replace('!Installed.class','!LiveSort.Installed.class')
+            (bench/'forge/EarlierSort.java').write_text(source,encoding='utf-8')
+        else:
+            (old/name).write_text(source,encoding='utf-8')
+    ctrl = bench/'forge/BenchControl.java'
+    ctrl.write_text(ctrl.read_text().split('    public static void reset(')[0]+CONTROL.replace('@OLD@',arms(v)[0]))
+    replace(main/'mixin/LiveSensorMixin.java','LiveSort.apply(','dev.paralleltick.forge.BenchControl.apply(')
+    replace(bench/'benchmark/ForgeFixture.java','LiveSort.stats()','BenchControl.stats()')
+    p = bench/'benchmark/TickSeries.java'
+    replace(p,'PTSCALE,paired',f'PTSCALE,paired{v}')
+    replace(p,'N = 384, W = 128',f'N = {N}, W = {WARM}')
+    replace(p,'pre = 2;', 'pre = 3;')
+    modes = list(arms(v)) + sequence(v)
+    replace(p,'{"serial","parallel","serial","parallel","parallel","serial","parallel","serial","serial","parallel"}',
+            '{'+','.join('"'+mode+'"' for mode in modes)+'}')
+
+
+COUNTERS = FIELDS + ['directRepairs', 'parallelRepairs', 'fullChanges', 'smallGroups', 'localOnly']
+SAMPLED = ('costSamples','waveSamples','rankSamples','retrySamples','laneSamples','workSamples','adoptedSamples',
+           'keysNs','verifyNs','rankNs','retryNs','snapshotNs','submitNs','queueNs','workNs','adoptedNs')
+
+
+def extra_counter(key):
+    return (key.endswith(('Ns','Samples')) or key.startswith(('cost','wave','policy'))) and key not in (
+        'costSampling','policy')
+
+
+def checks(mode, scene, before, after, threads, pool, extra, where):
+    """Check identities, mode and non-overlapping main-thread counters before aggregation."""
+    expected = 'serial' if mode=='serial' else 'adaptive'
+    for state in (before,after):
+        require(state['live']=='true' and state['reason']=='verified' and state['faults']=='0',where+' failed ordering')
+        require(state['policy']==expected,where+' policy')
+        if mode=='alpha4':
+            require('costSampling' not in state,where+' expected uninstrumented Alpha 4')
+        else:
+            require(state['costSampling']==str(mode!='unsampled').lower(),where+' sampling switched')
+            require(all(int(state[k])>=0 for k in SAMPLED),where+' missing cost counters')
+            if mode!='unsampled':
+                # Only verify exact cadence on the owner thread. Worker totals may cross a window edge.
+                require(int(state['costSamples'])==(int(state['applied'])+126)//127,where+' call sampling')
+                require(int(state['waveSamples'])==(int(state['batches'])+16)//17,where+' wave sampling')
+    extra_keys = [k for k in after if extra_counter(k)]
+    require(set(extra_keys)=={k for k in before if extra_counter(k)},where+' counters changed')
+    keys = COUNTERS + extra_keys
+    counters = {k:int(after[k])-int(before[k]) for k in keys}
+    require(min(counters.values())>=0 and counters['fallback']==0,where+' regression or fallback')
+    require(counters['applied']==sum(counters[k] for k in ('reused','direct','parallelUsed')),
+            where+' call breakdown')
+    require(counters['parallelUsed']<=counters['submitted']<=64*counters['batches'],where+' dispatch counts')
+    for k in ('direct','parallel'):
+        require(counters[k+'Repairs']<=counters[k if k=='direct' else 'parallelUsed'],where+' repair count')
+    if scene=='villagers':
+        require(counters['bypass']>0 and not counters['applied'],where+' sparse path')
+    else:
+        require(int(before['applied'])==WARM*32 and counters['applied']==N*32,where+' sensor count')
+        full = counters['direct']+counters['parallelUsed']-counters['directRepairs']-counters['parallelRepairs']
+        require(full==counters['fullChanges'],where+' full change count')
+    if mode=='unsampled':
+        require(all(int(after[k])==0 for k in SAMPLED),where+' unexpected samples')
+    elif mode!='alpha4':
+        require(counters['retrySamples']<=counters['rankSamples']<=counters['costSamples'],where+' repair sampling')
+        require(counters['retryNs']<=counters['rankNs'],where+' repair durations')
+        require(counters['adoptedSamples']<=counters['parallelUsed'],where+' adopted samples')
+    contributors = int(after['maxContributors'])
+    require(0<=contributors<=threads<=2,where+' worker accounting')
+    if mode=='serial' or not scene.startswith('turn'):
+        require(not any([threads,pool,extra,counters['submitted'],contributors]),where+' unexpected workers')
+    if counters['parallelUsed']:
+        require(threads==2 and pool>0 and contributors>0,where+' worker cost')
+    return dict(threads=threads,contributors=contributors,costSampling=after.get('costSampling',''),**counters)
+
+
+def parse(text):
+    rows = iter(text.splitlines())
+
+    def take(tag):
+        row = next(rows,'')
+        require(row.split(',',1)[0]==tag,'Expected '+tag+', got '+row[:80])
+        return row
+
+    def timings(tag):
+        row = take(tag)
+        require(row.startswith(tag+',[') and row.endswith(']'),'Malformed '+tag)
+        ns = [int(n) for n in row[len(tag)+2:-1].split(',')]
+        require(len(ns)==N and min(ns)>0,'Missing '+tag+' samples')
+        return ns
+
+    require(take('PTMODE')=='PTMODE,current,1' and take('PTWORLD')=='PTWORLD,0,0,0','Wrong world')
+    marker = re.fullmatch(r'PTSCALE,paired([56])',take('PTSCALE'))
+    require(marker is not None,'Unknown release')
+    version = int(marker[1])
+    previous(version)
+    schedule = sequence(version)
+    results = []
+    for scene in SCENES:
+        for ix, mode in enumerate(schedule):
+            where = f'{scene}/{ix}/{mode}'
+            before = stats(take('PTBEFORE'))
+            cost = take('PTCOST').split(',')
+            require(cost[1:5]==[scene,str(ix),mode,str(N)],where+' wrong window')
+            threads,main,pool,process,heap,extra,elapsed = map(int,cost[5:])
+            require(min(main,process,heap,elapsed)>0 and min(pool,extra)>=0,where+' CPU/allocation')
+            jvm = take('PTJVM').split(',')
+            require(jvm[1:4]==[scene,'0',str(N)] and min(map(int,jvm[4:]))>=0,where+' JVM')
+            after = stats(take('PTAFTER'))
+            metrics = checks(mode,scene,before,after,threads,pool,extra,where)
+            ticks = timings('PTNS')
+            if scene!='villagers':
+                metrics['steps'] = timings('PTSTEPS')
+            results.append(dict(scene=scene,mode=mode,window=ix,ticks=ticks,cpu=main,pool=pool,
+                                process=process,bytes=heap+extra,jit=int(jvm[4]),gc=int(jvm[6]),**metrics))
+        measured = len(schedule)*(N+WARM)
+        if scene=='villagers':
+            entity_age = 3*1920+measured+len(schedule)+3-1
+            require(take('PTVILLAGERS')==f'PTVILLAGERS,48,{entity_age}','Villager age')
+        else:
+            stands = int(scene[4:])-31 if scene.startswith('turn') else 448 if scene=='crowd' else 128
+            calls = (3*640+measured)*32
+            require(take('PTREPLAY')==f'PTREPLAY,{scene},{stands},32,{stands+31},{calls}',scene+' incomplete replay')
+    take('All 1 required tests passed')
+    require(next(rows,'').startswith('BUILD SUCCESSFUL') and not list(rows),'Failed or duplicate build')
+    return version,results
+
+
+def summarize(group):
+    row = summarize_group(group)
+    row['costSampling'] = group[0]['costSampling']
+    for k in group[0]:
+        if extra_counter(k):
+            row[k] = sum(r[k] for r in group)
+    return row
+
+
+def comparison(base,current,group):
+    def change(key):
+        return round(100*(current[key]/base[key]-1),5) if base[key] else ''
+    return dict(scene=base['scene'],pair=group,baseline=base['mode'],current=current['mode'],
+                baselineWindow=base['window'],currentWindow=current['window'],
+                p50=change('p50_ms'),p95=change('p95_ms'),p99=change('p99_ms'),
+                step=change('step_p50_ms'),cpu=change('combined_us'),process=change('process_us'),
+                allocation=change('allocated_B'),saved_us=round(base['main_us']-current['main_us'],4),
+                workers_us=current['workers_us'],adopted=current['parallelUsed'])
+
+
+def compute(folder,dest):
+    text = normalize(folder/'paired.log',SCENES)
+    version,rows = parse(text)
+    old,current,control = arms(version)
+    windows = [dict(window=r['window'],**summarize([r])) for r in rows]
+    totals,pairs = [],[]
+    for scene in SCENES:
+        for mode in (old,current,control):
+            row = summarize([r for r in rows if r['scene']==scene and r['mode']==mode])
+            require(row['n']==N*len(ORDERS),scene+' incomplete samples')
+            if scene.startswith('turn') and mode!='serial':
+                require(row['parallelUsed']>0 and row['contributors']==2,scene+' missing two-worker adoption')
+            if scene.startswith('turn') and mode not in ('alpha4','unsampled','serial'):
+                require(min(row['waveSamples'],row['costSamples'])>0,scene+' missing samples')
+            totals.append(row)
+        group = [w for w in windows if w['scene']==scene]
+        for start in range(0,len(group),3):
+            triplet = {w['mode']:w for w in group[start:start+3]}
+            for baseline in (old,control):
+                pairs.append(comparison(triplet[baseline],triplet[current],start//3+1))
+        print(scene,'P50 in ms',*(f"{t['mode']}={t['p50_ms']}" for t in totals[-3:]))
+    (dest/'paired.log').write_text(text,encoding='utf-8')
+    write(dest/'summary.csv',totals)
+    write(dest/'windows.csv',windows)
+    write(dest/'pairs.csv',pairs)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('out',type=Path)
+    ap.add_argument('--offline',action='store_true')
+    action = ap.add_mutually_exclusive_group()
+    action.add_argument('--create',type=Path)
+    action.add_argument('--check',action='store_true')
+    args = ap.parse_args()
+    if args.create:
+        args.create.mkdir(parents=True,exist_ok=False)
+        compute(args.out,args.create)
+    elif args.check:
+        with tempfile.TemporaryDirectory() as t:
+            compute(args.out,Path(t))
+            for f in Path(t).iterdir():
+                require(f.read_bytes()==(args.out/f.name).read_bytes(),f.name+' inconsistent')
+    else:
+        run(args,'paired',adapt)
+
+
+if __name__=='__main__':
+    main()

@@ -2,6 +2,18 @@
 
 从项目根目录运行 `bash scripts/release-check.sh /path/to/server.jar results/unique`。需要 Linux、JDK 17、Python 3.10+、Gradle 开发依赖和自行取得的 1.20.1 Mojang 原版服务端包。有完整缓存可在末尾追加 --offline。脚本校验输入，创建独立目录，使用游戏测试入口，完全不读取玩家存档。单独运行旧版五场景原版组可用 `bash vanilla-bench/run.sh /path/to/server.jar results-new`。
 
+## Alpha 5 起的三组交替测试
+
+`release-check.sh` 先构建成品及离线对照，再单独启动原版和 Forge，随后运行开、关各 12 项 GameTest。它要求全新输出目录。进一步的 SRG 验收需要自备四个模组，单机验收还需要显示环境，参阅 [兼容测试](../compat-srg/README.md) 与 [单机测试](../docs/Client.md)。原版独立服务端输入按 SHA-256 校验，游戏包和模组不随仓库分发。
+
+原版沿用七场景协议，每场景 1,536 个计时刻。Forge 使用临时副本将上一版的排序实现移动到独立包，复用同一处注入点，在同一个世界、同一组实体间轮换三种策略 A、B、C。A 是上一版默认模式，B 是本版默认模式。Alpha 5 的 C 是关闭详细采样，Alpha 6 的 C 是本版串行。三种策略各自预热一次，重放 640 刻，自主 AI 1,920 刻。采用 ABC、BCA、CAB、ACB、CBA、BAC 六种顺序，每窗清空会话再预热 32 刻、记录 128 刻。每个场景每种策略 768 刻，七场景合计 16,128 刻，另有原版 10,752 刻。各场景的轨迹、计时边界和断言见下方 Alpha 4 协议。
+
+`vanilla_report.py` 和 `paired.py` 只保留复算所需的标记和原始样本。summary.csv 合并所有样本后按最近秩算分位数。pairs.csv 每行比较同组三个连续窗口中的两个，以 baseline 列为分母。逐窗数据另存 windows.csv。线程 CPU 来自 ThreadMXBean 两次累计值之差，进程 CPU 含其他线程。时间采样来自 nanoTime，三者不可相加。默认得出的百分比只适用于该协议和该机器。
+
+附加的 NaturalGameTest 不手动调用感知。每组 60 刻，保持实体位置固定，观察村民脑内候选列表的引用变化，独立查询并逐项核对原版稳定排序，记录每刻最多同时更新的村民数量。该测试不计入七场景耗时或加速统计。验证关闭、开启各运行一次，天然调度的峰值可能不同。
+
+历史协议可用对应 Git 提交复现。当前脚本还保留了 Alpha 4 与 Alpha 3 的源码恢复步骤，供原有 scale、tail 和 crossover 测试使用。
+
 ## Alpha 4 七场景协议
 
 `scripts/scale.py` 依次在临时副本启动原版、Alpha 3、Alpha 4 和反转窗口顺序的 Alpha 4。新测量不复用以前的原版结果。Alpha 3 通过恢复 bench/prior/a3 中三个已校验的排序源文件和版本号重建。新协议只替换测试场景、轨迹、计时、标识及窗口顺序，临时副本不会替换安装包。两版分别比较同版串行 S 和自适应 P。
