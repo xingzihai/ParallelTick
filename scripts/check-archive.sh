@@ -41,10 +41,14 @@ for n in $(seq 5 "${current##*.}"); do
     python3 -B scripts/qualify.py "$folder" --jar "$jar"
     python3 -B scripts/paired_chart.py "$folder" --check
     if (( n >= 7 )); then python3 -B scripts/phase_report.py "$n" --check;fi
+    if (( n >= 9 )); then python3 -B scripts/check-route.py "$folder/routes";fi
     if (( n >= 8 )); then python3 -B scripts/check-overlap.py "$folder/overlap";fi
     if (( n >= 8 )); then python3 -B scripts/experiment_chart.py "$n" --check; fi
     sha256sum -c "artifacts/$version/SHA256SUMS"
 done
 if [[ -d docs/measurements/1.1.0-alpha.6/pilot ]]; then
     python3 -B scripts/paired.py docs/measurements/1.1.0-alpha.6/pilot/paired --check
+fi
+if [[ "$current" == 1.1.0-alpha.9 ]]; then
+    python3 -B scripts/phase_summary.py --check
 fi

@@ -34,6 +34,7 @@ public final class ParallelTick {
     private final Map<MinecraftServer, L4Session<ServerLevel>> sessions = new ConcurrentHashMap<>();
     private final Map<MinecraftServer, ObserverHooks> profiles = new ConcurrentHashMap<>();
     private final BoxSurvey boxes = new BoxSurvey();
+    private final RouteSurvey routes = new RouteSurvey();
     private final ForgeConfigSpec.BooleanValue allowSamples;
     private final ForgeConfigSpec.IntValue workers;
     private final ForgeConfigSpec.BooleanValue allowLive;
@@ -94,7 +95,10 @@ public final class ParallelTick {
     }
 
     private void tick(TickEvent.ServerTickEvent event) {
-        if (event.phase == TickEvent.Phase.END) boxes.endTick(event.getServer());
+        if (event.phase == TickEvent.Phase.END) {
+            boxes.endTick(event.getServer());
+            routes.endTick(event.getServer());
+        }
         LiveSort.tickWorkload(event.getServer(), event.phase == TickEvent.Phase.START);
         if (profiles.isEmpty()) return;
         var server = event.getServer();
@@ -114,6 +118,7 @@ public final class ParallelTick {
 
     private void close(MinecraftServer server) {
         boxes.close(server);
+        routes.close(server);
         LiveSort.stop(server);
         var profile = profiles.remove(server);
         if (profile != null) profile.close();
@@ -148,6 +153,11 @@ public final class ParallelTick {
                         .then(Commands.argument("ticks", IntegerArgumentType.integer(20, 1200))
                                 .executes(ctx -> profile(ctx.getSource(),
                                         IntegerArgumentType.getInteger(ctx, "ticks")))))
+                .then(Commands.literal("routes").executes(ctx -> {
+                    var source = ctx.getSource();
+                    if (!surveyAllowed(source.getServer())) return failure(source, "诊断已禁用、正在运行或环境未验证。");
+                    return routes.start(source, workerCount());
+                }))
                 .then(Commands.literal("boxes").executes(ctx -> {
                     var source = ctx.getSource();
                     if (!surveyAllowed(source.getServer())) return failure(source, "诊断已禁用、正在运行或环境未验证。");
@@ -185,7 +195,7 @@ public final class ParallelTick {
     }
 
     private int workload(CommandSourceStack source, int ticks) {
-        if (ticks > 0 && boxes.busy(source.getServer())) return failure(source, "已有包围盒诊断正在运行。");
+        if (ticks > 0 && (boxes.busy(source.getServer()) || routes.busy(source.getServer()))) return failure(source, "已有空间诊断正在运行。");
         var server = source.getServer();
         var session = sessions.get(server);
         if (session == null || !server.isSameThread()) return failure(source, "当前服务端会话未就绪。");
@@ -207,12 +217,12 @@ public final class ParallelTick {
                 && !ProfileGate.OFF && !ProfileGate.DEEP && !Boolean.getBoolean("paralleltick.serial")
                 && session.orderVeto() == null && session.observationAllowed()
                 && LiveSort.surveyEnabled(server) && !LiveSort.measuring()
-                && !session.busy() && !boxes.busy(server)
+                && !session.busy() && !boxes.busy(server) && !routes.busy(server)
                 && (profile == null || profile.done());
     }
 
     private int profile(CommandSourceStack source, int ticks) {
-        if (boxes.busy(source.getServer())) return failure(source, "已有包围盒诊断正在运行。");
+        if (boxes.busy(source.getServer()) || routes.busy(source.getServer())) return failure(source, "已有空间诊断正在运行。");
         var server = source.getServer();
         var session = sessions.get(server);
         if (session == null || !server.isSameThread()) return failure(source, "当前服务端会话未就绪。");
@@ -228,7 +238,7 @@ public final class ParallelTick {
     }
 
     private int sample(CommandSourceStack source, int limit) {
-        if (boxes.busy(source.getServer())) return failure(source, "已有包围盒诊断正在运行。");
+        if (boxes.busy(source.getServer()) || routes.busy(source.getServer())) return failure(source, "已有空间诊断正在运行。");
         var profile = profiles.get(source.getServer());
         if (LiveSort.measuring() || (profile != null && !profile.done())) return failure(source, "已有诊断正在运行。");
         var session = sessions.get(source.getServer());

@@ -1,20 +1,20 @@
-# ParallelTick 1.1.0-alpha.8
+# ParallelTick 1.1.0-alpha.9
 
 Minecraft Java 1.20.1 · Forge 47.4.10 · JDK 17 · L4 实验版
 
 同一区块里的多名村民需要感知大量相同目标时，服务端把后续观察者的距离排序分给多个工作线程，自己继续执行当前调用。每份结果都要用当前调用的真实候选、当前距离和原始下标验证。任务过期或没赶上时，主线程立即算一次。所有候选查询、可见性记忆、AI 决策和写入仍按原版顺序运行。
 
-Alpha 8 增加同区块包围盒批量筛选。权限等级 2 的管理员可以用 `/paralleltick boxes` 只读检查当前区块的生物分布。不会改变实体推挤和移动。用 `/paralleltick workload 600` 采集排序负载。[负载报告](docs/Workload.md) · [包围盒实验](docs/Overlap.md)
+Alpha 9 增加按需运行的平地寻路预测，保留原版生物导航。权限等级 2 的管理员可用 `/paralleltick workload 600` 采集整刻和排序负载，`/paralleltick boxes` 检查同区块生物分布，`/paralleltick routes` 验证当前平面上的预测。三项命令分别运行。[负载报告](docs/Workload.md) · [包围盒实验](docs/Overlap.md) · [寻路实验](docs/Routes.md)
 
 **试用范围**　后台收益集中在同一区块内多名村民需要同时大幅重排的压力场景。正常 AI 调度的静止交易区没有后台派发。请先核对下方的适用条件和实测报告。详细计时默认关闭，需要分析时用 `-Dparalleltick.costSampling=true` 启动后执行 `/paralleltick costs`。
 
-[下载 Forge 1.20.1 实验版](artifacts/1.1.0-alpha.8/paralleltick-forge-1.20.1-1.1.0-alpha.8.jar) · [校验值](artifacts/1.1.0-alpha.8/SHA256SUMS) · [本版实测与限制](docs/Alpha8.md) · [排序对照](docs/ParallelTick-1.1.0-alpha.8-Performance.html) · [离线专项实验](docs/ParallelTick-1.1.0-alpha.8-Experiments.html)
+[下载 Forge 1.20.1 实验版](artifacts/1.1.0-alpha.9/paralleltick-forge-1.20.1-1.1.0-alpha.9.jar) · [校验值](artifacts/1.1.0-alpha.9/SHA256SUMS) · [本版实测与限制](docs/Alpha9.md) · [排序对照](docs/ParallelTick-1.1.0-alpha.9-Performance.html) · [离线专项实验](docs/ParallelTick-1.1.0-alpha.9-Experiments.html)
 
-[长期目标与开发计划](docs/Roadmap.md) · [验证指南](docs/Qualification.md) · [调度与保真设计](docs/ParallelTick-Design.md) · [测试方法](vanilla-bench/README.md) · [客户端](docs/Client.md) · [模组兼容](compat-srg/README.md) · [Alpha 7 结果](docs/Alpha7.md) · [Alpha 6 结果](docs/Alpha6.md) · [Alpha 5 结果](docs/Alpha5.md) · [Alpha 4 结果](docs/Alpha4.md) · [Alpha 3 历史结果](docs/Results.md)
+[长期目标与开发计划](docs/Roadmap.md) · [第一阶段结果](docs/Phase1.md) · [验证指南](docs/Qualification.md) · [调度与保真设计](docs/ParallelTick-Design.md) · [测试方法](vanilla-bench/README.md) · [客户端](docs/Client.md) · [模组兼容](compat-srg/README.md) · [Alpha 8 结果](docs/Alpha8.md) · [Alpha 7 结果](docs/Alpha7.md) · [Alpha 6 结果](docs/Alpha6.md) · [Alpha 5 结果](docs/Alpha5.md) · [Alpha 4 结果](docs/Alpha4.md) · [Alpha 3 历史结果](docs/Results.md)
 
 ## 试用和回滚
 
-1. 备份存档，关闭游戏或服务器。移出旧版，将 `paralleltick-forge-1.20.1-1.1.0-alpha.8.jar` 单独放入目标 Forge 实例的 mods。单机装在本地客户端，联机要安装在服务器上才能影响模拟。
+1. 备份存档，关闭游戏或服务器。移出旧版，将 `paralleltick-forge-1.20.1-1.1.0-alpha.9.jar` 单独放入目标 Forge 实例的 mods。单机装在本地客户端，联机要安装在服务器上才能影响模拟。
 2. 默认支持仅含 Minecraft 1.20.1、Forge 47.4.10 和 ParallelTick 的三项清单。加载其他模组、其他 Forge 小版本、深度观察模式或未能注入时会关闭这条优化路径。控制台日志中的 reason 会说明原因。
 3. 有管理权限时运行 `/paralleltick status`。分别在活动前后采集。只有 `parallelUsed` 增加才能说明后台顺序已经被采用。实际游戏中的感知调度较分散，达不到并行门槛时该值会持续为零。
 4. 需要保留复用及本地排序、关闭后台预测时，添加 JVM 参数 `-Dparalleltick.serial=true` 并重启。需要完全取消实时注入时用 `-Dparalleltick.disableLive=true`。要回滚，退出并换回 1.0.0，两个版本不能同装。本模组没有新增存档格式。
@@ -54,16 +54,16 @@ Alpha 8 增加同区块包围盒批量筛选。权限等级 2 的管理员可以
 ```sh
 (cd bench/frozen && sha256sum -c SHA256SUMS)
 (cd bench/prior && sha256sum -c SHA256SUMS)
-bash scripts/check-archive.sh /path/to/paralleltick-forge-1.20.1-1.1.0-alpha.8.jar
+bash scripts/check-archive.sh /path/to/paralleltick-forge-1.20.1-1.1.0-alpha.9.jar
 bash scripts/check-core.sh
 ./gradlew clean build
 ./gradlew -PgameTests :forge-1.20.1:runGameTestServer
-python3 -B scripts/qualify.py docs/measurements/1.1.0-alpha.8 --jar /path/to/paralleltick-forge-1.20.1-1.1.0-alpha.8.jar
-python3 -B scripts/paired.py docs/measurements/1.1.0-alpha.8/paired --check
+python3 -B scripts/qualify.py docs/measurements/1.1.0-alpha.9 --jar /path/to/paralleltick-forge-1.20.1-1.1.0-alpha.9.jar
+python3 -B scripts/paired.py docs/measurements/1.1.0-alpha.9/paired --check
 bash scripts/box-bench.sh
 ```
 
-完整构建包含 10 组 Java 测试、重映射 JAR 检查和三项离线性能对照。首次需要 ForgeGradle 开发依赖。成品位于 forge-1.20.1/build/libs。只运行 check-archive.sh 可用 Python 3.10 或更高版本离线复算，无需游戏。--jar 指向随附成品时还会核对确切文件身份。重跑游戏另需本地 1.20.1 原版服务端包和全新的输出目录。
+完整构建包含 11 组 Java 测试、重映射 JAR 检查和三项离线性能对照。首次需要 ForgeGradle 开发依赖。成品位于 forge-1.20.1/build/libs。只运行 check-archive.sh 可用 Python 3.10 或更高版本离线复算，无需游戏。--jar 指向随附成品时还会核对确切文件身份。重跑游戏另需本地 1.20.1 原版服务端包和全新的输出目录。
 
 ```sh
 bash scripts/release-check.sh /path/to/server.jar results/run01

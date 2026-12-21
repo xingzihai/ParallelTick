@@ -33,6 +33,9 @@ python3 -B scripts/paired.py "$archive/paired" --check
 mkdir -p "$archive/overlap"
 bash scripts/overlap-bench.sh "$archive/overlap/samples.csv" > "$archive/overlap/summary.csv"
 python3 -B scripts/check-overlap.py "$archive/overlap"
+mkdir -p "$archive/routes"
+bash scripts/route-check.sh "$archive/routes/samples.csv" > "$archive/routes/summary.csv"
+python3 -B scripts/check-route.py "$archive/routes"
 for mode in qa off detailed;do
     extra=()
     if [[ $mode == off ]];then extra+=(-PdisableLive); fi
@@ -50,5 +53,6 @@ for mode in qa off detailed;do
     grep -q "^PT_ISOLATION checks=3072 live=$dispatch .*faults=0 mismatches=0" "$out/$mode.log"
     grep -q "^PT_WORKLOAD live=$dispatch checks=320 .*workload=done ticks=24/24" "$out/$mode.log"
     grep -q "^PT_BOXES .*mismatches=0 command=$dispatch" "$out/$mode.log"
+    grep -q "^PT_ROUTES .*mismatches=0 command=$dispatch" "$out/$mode.log"
     grep -q "All $((8 + ${version##*.})) required tests passed" "$out/$mode.log"
 done
