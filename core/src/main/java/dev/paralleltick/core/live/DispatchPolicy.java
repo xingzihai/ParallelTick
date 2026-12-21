@@ -52,6 +52,30 @@ public final class DispatchPolicy {
             return Integer.compareUnsigned(now - pausedAt, delay * cadence) < 0 ? 0 : 12;
         }
 
+        // If the first consumer keeps getting ahead of the worker, leave
+        // one or two early peers on the caller. Recheck regularly. This never
+        // suppresses a small cohort or changes the size of a recovery probe.
+        private int localPrefix, misses, hits;
+        public int prefix(int peers) {
+            return peers >= 16 && !probing() ? localPrefix : 0;
+        }
+        public void firstResult(boolean ready) {
+            if (probing()) return;
+            if (ready) {
+                misses = 0;
+                if (++hits >= 12) {
+                    localPrefix = Math.max(0, localPrefix - 1);
+                    hits = 0;
+                }
+            } else {
+                hits = 0;
+                if (++misses >= 2) {
+                    localPrefix = Math.min(2, localPrefix + 1);
+                    misses = 0;
+                }
+            }
+        }
+
         // An estimate for the one synchronous trigger, not a measurement of CPU saved.
         // Reject outliers such as JVM pauses. At most one observation per sampled wave.
         public void timing(long dispatchNs, long rankNs) {
@@ -77,6 +101,7 @@ public final class DispatchPolicy {
                 if (delay != 0 || ++strikes >= 3) {
                     delay = delay == 0 ? 4 : Math.min(64, delay * 2);
                     pausedAt = tick;
+                    hits = misses = localPrefix = 0;
                     strikes = observations = 0;
                     return Event.BACKOFF;
                 }

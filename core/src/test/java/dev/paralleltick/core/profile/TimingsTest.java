@@ -6,6 +6,7 @@ public final class TimingsTest {
     private static long now;
 
     public static void main(String[] args) throws InterruptedException {
+        WorkloadTest.run();
         for (int invalid : new int[]{0, -1, Timings.MAX_TICKS + 1}) {
             try {
                 new Timings(invalid);

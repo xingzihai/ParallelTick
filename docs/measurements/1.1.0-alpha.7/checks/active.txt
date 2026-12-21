@@ -1,0 +1,7 @@
+variant active checks 2
+artifact paralleltick-forge-1.20.1-1.1.0-alpha.7.jar eba06c4db46652f89a40a12f3a4afea9deb4c2ed8973990df5cd9809361e64ea
+ORIGINAL eba06c4db46652f89a40a12f3a4afea9deb4c2ed8973990df5cd9809361e64ea unchanged entries 75 test entries 5
+PT_LABSTATUS ParallelTick L4 | MC 1.20.1 forge 47.4.10 | mods=3 | live=true reason=verified applied=100 submitted=0 fallback=0 rejected=3 throttled=0 bypass=0 faults=0 orderThreads=0 reused=96 direct=4 parallelUsed=0 directRepairs=1 parallelRepairs=0 fullChanges=2 localOnly=0 smallGroups=0 batches=0 late=0 invalid=0 cooldowns=0 maxContributors=0 completed=0 policyWaves=0 policyFullUsed=0 localLeads=0 policySkip=0 policyProbe=0 policyBackoff=0 policyResume=0 policySamples=0 policyDispatchNs=0 policyRankNs=0 costSampling=false costSamples=0 waveSamples=0 keysNs=0 verifyNs=0 rankSamples=0 rankNs=0 retrySamples=0 retryNs=0 snapshotNs=0 submitNs=0 laneSamples=0 queueNs=0 workSamples=0 workNs=0 adoptedSamples=0 adoptedNs=0 policy=adaptive | idle workers=2 | detail=ticks | profile=idle
+PT_TRACE ticks=100 count=64 move=30 replace=60 overlap=80 orderHash=526cf3e05aaa1785
+PT_REDSTONE ticks=40 hopper=0 barrel=4 transferTicks=9,17,25,37 pistonExtendedAt8=true pistonRetractedAt16=true
+verified

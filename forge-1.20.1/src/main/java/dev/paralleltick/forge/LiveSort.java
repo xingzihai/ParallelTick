@@ -1,6 +1,7 @@
 package dev.paralleltick.forge;
 
 import dev.paralleltick.core.client.RenderBudget;
+import dev.paralleltick.core.profile.Workload;
 import dev.paralleltick.core.live.Prediction;
 import dev.paralleltick.core.live.SortCosts;
 import dev.paralleltick.core.live.DispatchPolicy;
@@ -37,7 +38,7 @@ public final class LiveSort {
     private DispatchPolicy.Bucket active;
     private long policySkip, policyProbe, policyBackoff, policyResume, policySamples;
     private long policyDispatchNs, policyRankNs, policyWaves, policyFullUsed;
-    private long dispatchTime;
+    private long dispatchTime, localLeads;
     private boolean timeTrigger;
     private final LinkedHashMap<Integer, Slot> slots = new LinkedHashMap<>(64, .75f, true);
     private final double[] keys = new double[Prediction.LIMIT];
@@ -57,6 +58,7 @@ public final class LiveSort {
     private boolean attempted, inside, suspended;
 
     private static final class Slot {
+        final int observerId;
         final WeakReference<LivingEntity> observer;
         final WeakReference<ServerLevel> level;
         Prediction order;
@@ -65,6 +67,7 @@ public final class LiveSort {
         int seen;
         boolean lastSortExpensive;
         Slot(ServerLevel world, LivingEntity entity) {
+            observerId = entity.getId();
             observer = new WeakReference<>(entity);
             level = new WeakReference<>(world);
         }
@@ -101,10 +104,44 @@ public final class LiveSort {
 
     private String feedback() {
         return "policyWaves=" + policyWaves + " policyFullUsed=" + policyFullUsed
-                + " policySkip=" + policySkip + " policyProbe=" + policyProbe
+                + " localLeads=" + localLeads + " policySkip=" + policySkip + " policyProbe=" + policyProbe
                 + " policyBackoff=" + policyBackoff + " policyResume=" + policyResume
                 + " policySamples=" + policySamples + " policyDispatchNs=" + policyDispatchNs
                 + " policyRankNs=" + policyRankNs;
+    }
+
+    private Workload workload;
+    private String lastWorkload = "workload=idle";
+
+    static boolean measuring() {
+        LiveSort s = LOCAL.get();
+        return s != null && s.workload != null;
+    }
+
+    static String workload(MinecraftServer server, int ticks, boolean sensors) {
+        LiveSort s = LOCAL.get();
+        if (s == null || s.server != server || !server.isSameThread()) return "workload=inactive";
+        if (ticks > 0 && s.workload == null) s.workload = new Workload(ticks, sensors && s.enabled());
+        return s.workload == null ? s.lastWorkload : s.workload.report();
+    }
+
+    static void tickWorkload(MinecraftServer server, boolean beginning) {
+        LiveSort s = LOCAL.get();
+        if (s == null || s.server != server || s.workload == null) return;
+        Workload w = s.workload;
+        long calls = s.applied + s.fallback + s.bypass;
+        if (beginning) {
+            w.begin(calls, s.fullChanges, s.submitted, s.parallel);
+        } else {
+            int tick = server.getTickCount();
+            long[] times = server.tickTimes;
+            long ns = times.length == 100 && tick >= 0 ? times[tick % 100] : -1;
+            w.end(ns, calls, s.fullChanges, s.submitted, s.parallel, s.enabled());
+            if (w.done()) {
+                s.lastWorkload = w.report();
+                s.workload = null;
+            }
+        }
     }
 
     public static String costReport() {
@@ -140,6 +177,9 @@ public final class LiveSort {
             return false;
         }
         s.inside = true;
+        Workload window = s.workload;
+        boolean timing = window != null && window.recording();
+        long started = timing ? System.nanoTime() : 0;
         try {
             if (!s.prepare(level, observer, candidates)) {
                 s.fallback++;
@@ -156,6 +196,7 @@ public final class LiveSort {
             Arrays.fill(s.scratch, null);
             return false;
         } finally {
+            if (timing) window.prepared(System.nanoTime() - started);
             s.inside = false;
         }
         for (int i = 0; i < candidates.size(); ++i) {
@@ -251,6 +292,10 @@ public final class LiveSort {
             boolean staleLayout = false;
             boolean repaired;
             order = job == null ? null : job.poll();
+            if (n < 384 && count >= 14 && job != null && job == jobs[0]
+                    && active != null && !job.missing()) {
+                active.firstResult(order != null);
+            }
             if (sample) start = System.nanoTime();
             boolean adopt = order != null && order.validFor(keys,n);
             if (sample && order != null) costs.validation(System.nanoTime()-start);
@@ -298,6 +343,7 @@ public final class LiveSort {
             slot.lastSortExpensive = comparable && !repaired;
             if (slot.lastSortExpensive) {
                 fullChanges++;
+                if (workload != null) workload.fullReorder(level, n, interval);
                 if (dense && (staleLayout || slot.layout == null || slot.layout.size() != n)) {
                     remember(slot, list);
                 }
@@ -368,10 +414,18 @@ public final class LiveSort {
             LivingEntity e = peer.observer.get();
             if (e == null || !data.contains(e.getId())) continue;
             targets[kept] = peer;
-            jobs[kept++] = new PredictionPool.Job(e.getId(), peer.layout, peer.order);
+            kept++;
         }
-        Arrays.fill(targets, kept, eligible, null);
-        count = kept;
+        // Access order predicts the next calls. Only cut after identity checks,
+        // so another group with equal width cannot consume our lead-in.
+        int local = list.size() < 384 ? bucket.prefix(kept) : 0;
+        count = kept - local;
+        for (int i = 0; i < count; i++) {
+            Slot peer = targets[i + local];
+            targets[i] = peer;
+            jobs[i] = new PredictionPool.Job(peer.observerId, peer.layout, peer.order);
+        }
+        Arrays.fill(targets, count, eligible, null);
         if (count < MIN_PEERS) {
             smallGroups++;
             finishWave();
@@ -388,6 +442,7 @@ public final class LiveSort {
         costs.submitted(built-start, sample ? submittedAt-built : 0);
         timeTrigger = measure;
         if (measure) dispatchTime = submittedAt-begin;
+        localLeads += local;
         bucket.submitted();
         active = bucket;
         if (bucket.probing()) policyProbe++;

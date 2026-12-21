@@ -6,7 +6,7 @@ extra=()
 if (( $# == 1 ));then extra=("$(realpath "$1")");fi
 cd "$(dirname "$0")/.."
 # Check the actual files used to compile the controls as well as their timing logs.
-for control in bench/frozen bench/prior bench/prior/a{3,4,5}; do
+for control in bench/frozen bench/prior bench/prior/a[3-9]; do
     (cd "$control" && sha256sum -c SHA256SUMS)
 done
 m=docs/measurements/1.1.0-alpha.3
@@ -40,6 +40,7 @@ for n in $(seq 5 "${current##*.}"); do
     python3 -B scripts/paired.py "$folder/paired" --check
     python3 -B scripts/qualify.py "$folder" --jar "$jar"
     python3 -B scripts/paired_chart.py "$folder" --check
+    if (( n >= 7 )); then python3 -B scripts/phase_report.py "$n" --check;fi
     sha256sum -c "artifacts/$version/SHA256SUMS"
 done
 if [[ -d docs/measurements/1.1.0-alpha.6/pilot ]]; then

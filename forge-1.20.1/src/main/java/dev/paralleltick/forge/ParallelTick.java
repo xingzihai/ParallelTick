@@ -93,6 +93,7 @@ public final class ParallelTick {
     }
 
     private void tick(TickEvent.ServerTickEvent event) {
+        LiveSort.tickWorkload(event.getServer(), event.phase == TickEvent.Phase.START);
         if (profiles.isEmpty()) return;
         var server = event.getServer();
         var profile = profiles.get(server);
@@ -134,6 +135,11 @@ public final class ParallelTick {
                         .executes(ctx -> compat(ctx.getSource(), null))
                         .then(Commands.argument("modid", StringArgumentType.word()).executes(ctx ->
                                 compat(ctx.getSource(), StringArgumentType.getString(ctx, "modid")))))
+                .then(Commands.literal("workload")
+                        .executes(ctx -> workload(ctx.getSource(), 0))
+                        .then(Commands.argument("ticks", IntegerArgumentType.integer(20, 1200))
+                                .executes(ctx -> workload(ctx.getSource(),
+                                        IntegerArgumentType.getInteger(ctx, "ticks")))))
                 .then(Commands.literal("profile")
                         .executes(ctx -> profile(ctx.getSource(), 100))
                         .then(Commands.argument("ticks", IntegerArgumentType.integer(20, 1200))
@@ -170,13 +176,27 @@ public final class ParallelTick {
         return 1;
     }
 
+    private int workload(CommandSourceStack source, int ticks) {
+        var server = source.getServer();
+        var session = sessions.get(server);
+        if (session == null || !server.isSameThread()) return failure(source, "当前服务端会话未就绪。");
+        if (!session.timingAllowed()) return failure(source, "当前兼容策略禁止采样。");
+        var profile = profiles.get(server);
+        if (ticks > 0 && (LiveSort.measuring() || session.busy() || (profile != null && !profile.done())))
+            return failure(source, "已有诊断正在运行。");
+        String result = LiveSort.workload(server, ticks, session.observationAllowed());
+        String help = ticks > 0 ? " 从下一刻开始，包含诊断耗时。用 /paralleltick workload 查看结果。" : "";
+        source.sendSuccess(() -> Component.literal("ParallelTick | " + result + help), false);
+        return 1;
+    }
+
     private int profile(CommandSourceStack source, int ticks) {
         var server = source.getServer();
         var session = sessions.get(server);
         if (session == null || !server.isSameThread()) return failure(source, "当前服务端会话未就绪。");
         if (!session.timingAllowed()) return failure(source, "当前兼容策略禁止采样。");
         var previous = profiles.get(server);
-        if (session.busy() || (previous != null && !previous.done())) return failure(source, "已有诊断正在运行。");
+        if (LiveSort.measuring() || session.busy() || (previous != null && !previous.done())) return failure(source, "已有诊断正在运行。");
         if (previous != null) previous.close();
         boolean deep = ProfileGate.DEEP && session.observationAllowed();
         profiles.put(server, new ObserverHooks(ticks, workerCount(), deep));
@@ -187,7 +207,7 @@ public final class ParallelTick {
 
     private int sample(CommandSourceStack source, int limit) {
         var profile = profiles.get(source.getServer());
-        if (profile != null && !profile.done()) return failure(source, "已有诊断正在运行。");
+        if (LiveSort.measuring() || (profile != null && !profile.done())) return failure(source, "已有诊断正在运行。");
         var session = sessions.get(source.getServer());
         if (session == null) return failure(source, "当前服务端会话未就绪。");
         try {

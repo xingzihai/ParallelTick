@@ -9,7 +9,7 @@
 ```bash
 ./gradlew clean build
 ./gradlew -PgameTests :forge-1.20.1:runGameTestServer
-bash compat-srg/verify.sh forge-1.20.1/build/libs/paralleltick-forge-1.20.1-1.1.0-alpha.6.jar \
+bash compat-srg/verify.sh forge-1.20.1/build/libs/paralleltick-forge-1.20.1-1.1.0-alpha.7.jar \
     /path/to/local/mods results/srg01 \
     active off deep separate baseline previous pack create twilightforest modernfix ferritecore
 ```

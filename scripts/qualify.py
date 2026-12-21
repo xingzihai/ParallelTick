@@ -24,7 +24,7 @@ def read(path):
 def extract(raw, clients, number):
     """Do not copy machine paths, Java options, launcher output or chat into the archive."""
     results = {}
-    for key in (('build', 'qa', 'off','detailed') if number==6 else ('build','qa','off')):
+    for key in (('build', 'qa', 'off','detailed') if number >= 6 else ('build','qa','off')):
         lines = []
         for row in read(raw / (key + '.log')):
             line = row.split('[STDOUT]: ', 1)[-1]
@@ -73,7 +73,7 @@ def status(line, enabled, version, reason='jvm-off', detailed=False):
     require(int(data['applied']) == sum(int(data[k]) for k in ('direct', 'reused', 'parallelUsed')),
             'Inconsistent call breakdown')
     sampling = enabled and (version.endswith('.5') or detailed)
-    if version.endswith('.6'):
+    if int(version[-1]) >= 6:
         require(int(data['policyWaves'])<=int(data['batches'])<=int(data['policyWaves'])+1, 'Wave accounting')
         require(0<=int(data['policyFullUsed'])<=int(data['parallelUsed']), 'Full sort accounting')
         require(0<=int(data['policySamples'])<=int(data['batches']), 'Timing accounting')
@@ -98,7 +98,9 @@ def check_build(lines, number):
         one(lines, '> Task :forge-1.20.1:' + task)
     one(lines, 'BUILD SUCCESSFUL')
     exact(lines, 'PT_COST_TEST phases=512 lanes=2 disabled=true')
-    if number == 6:
+    if number >= 7:
+        exact(lines,'PT_WORKLOAD_TEST windows=2 identity=true cadence=true saturation=true')
+    if number >= 6:
         result = fields(one(lines,'PT_POLICY_TEST'))
         require(int(result['cases'])==4620 and int(result['proofs'])>=385 and
                 all(result[k]=='true' for k in ['wrap','isolation','recovery']), 'Policy or inversion proof')
@@ -125,8 +127,20 @@ def check_natural(lines, enabled):
 def check_server(lines, enabled, version, detailed=False):
     live = str(enabled).lower()
     one(lines, 'BUILD SUCCESSFUL')
-    if version.endswith('.6'):
-        one(lines,'All 14 required tests passed')
+    if int(version[-1]) >= 6:
+        n = int(version[-1])
+        one(lines, f'All {8 + n} required tests passed')
+        if n >= 7:
+            workload = fields(one(lines, f'PT_WORKLOAD live={live} checks=320'))
+            require(workload['workload']=='done' and workload['ticks']=='24/24'
+                    and workload['missingTimes']=='0', 'Missing tick samples')
+            if enabled:
+                require(workload['sensors']=='on' and int(workload['calls']) >= 320
+                        and int(workload['peakGroup']) >= 9 and int(workload['groupTicks'])>0
+                        and workload['cadence']=='1' and workload['candidates']=='143',
+                        'Unexpected workload groups')
+            else:
+                require(workload['sensors']=='off' and 'calls' not in workload, 'Workload after veto')
         for label in ('PT_ISOLATION checks=3072','PT_ADAPT checks=1024'):
             rec = fields(one(lines,label))
             require(rec['live']==live and rec['faults']==rec['mismatches']=='0',label)
@@ -170,7 +184,7 @@ def check_client(lines, enabled, version):
     require(int(sensors['verified']) >= 352 and int(sensors['parallelUsed']) == used,
             'Incomplete client checks')
     if enabled:
-        key = 'policySamples' if version.endswith('.6') else 'costSamples'
+        key = 'policySamples' if int(version[-1]) >= 6 else 'costSamples'
         require(int(sensors[key]) > 0, 'Missing integrated cost samples')
 
 
@@ -194,14 +208,14 @@ def check_srg(lines, active, version, sha, entries):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('folder', type=Path, help='Archive directory named 1.1.0-alpha.5 or 1.1.0-alpha.6')
+    parser.add_argument('folder', type=Path, help='Archive directory named 1.1.0-alpha.5 through 1.1.0-alpha.9')
     parser.add_argument('--jar', type=Path, required=True)
     parser.add_argument('--collect', type=Path, help='Raw build.log, qa.log, off.log and srg/ directory')
-    parser.add_argument('--clients', type=Path, help='Parent of a5-on and a5-off (or a6-on and a6-off)')
+    parser.add_argument('--clients', type=Path, help='Parent of aN-on and aN-off directories')
     args = parser.parse_args()
     version = args.folder.name
-    if not re.fullmatch(r'1\.1\.0-alpha\.[456]', version):
-        parser.error('Expected an Alpha 4, 5 or 6 archive directory')
+    if not re.fullmatch(r'1\.1\.0-alpha\.[4-9]', version):
+        parser.error('Expected an Alpha 4 through 9 archive directory')
     if bool(args.collect) != bool(args.clients):
         parser.error('Use --collect and --clients together')
     number = int(version[-1])
@@ -214,12 +228,14 @@ def main():
         if args.collect:
             records = extract(args.collect, args.clients, number)
         else:
-            records = {key: read(checks / (key + '.txt')) for key in (FILES+('detailed',) if number==6 else FILES)}
+            records = {key: read(checks / (key + '.txt')) for key in (FILES+('detailed',) if number >= 6 else FILES)}
         check_build(records['build'], number)
         with ZipFile(args.jar) as jar:
             entries = len(jar.namelist())
             require('dev/paralleltick/core/live/SortCosts.class' in jar.namelist(), 'Missing SortCosts')
-            if number==6:
+            if number >= 7:
+                require('dev/paralleltick/core/profile/Workload.class' in jar.namelist(), 'Workload missing')
+            if number >= 6:
                 require('dev/paralleltick/core/live/DispatchPolicy.class' in jar.namelist(), 'Policy missing')
                 check_server(records['detailed'], True, version, detailed=True)
         for enabled in (True, False):

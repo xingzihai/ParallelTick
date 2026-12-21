@@ -50,8 +50,12 @@ def sequence(version):
 def previous(version):
     frozen = ROOT/'bench/prior'/('a'+str(version-1))
     names = ['LiveSort.java','Prediction.java','PredictionPool.java']
-    if version==6:
+    if version >= 6:
         names.append('SortCosts.java')
+    if version >= 7:
+        # The previous arm must run its own feedback logic, even when both
+        # versions implement the same public scheduling interface.
+        names.append('DispatchPolicy.java')
     manifest = names + (['ParallelTick.java'] if version==5 else [])
     check_snapshot(frozen,len(manifest))
     require(set(manifest)=={s.split()[1] for s in (frozen/'SHA256SUMS').read_text().splitlines()},
@@ -61,8 +65,8 @@ def previous(version):
 
 def adapt(base):
     prop = (base/'gradle.properties').read_text()
-    version = re.findall(r'^modVersion=1\.1\.0-alpha\.([56])$',prop,re.M)
-    require(len(version)==1,'Expected Alpha 5 or 6')
+    version = re.findall(r'^modVersion=1\.1\.0-alpha\.([5-9])$',prop,re.M)
+    require(len(version)==1,'Expected Alpha 5 through 9')
     v = int(version[0])
     src = base/'forge-1.20.1/src'
     main = src/'main/java/dev/paralleltick/forge'
@@ -72,6 +76,9 @@ def adapt(base):
     for name,source in previous(v).items():
         source = source.replace('dev.paralleltick.core.live','dev.paralleltick.earlier')
         if name=='LiveSort.java':
+            # Keep the common mixin's marker. Only the previous ranking and
+            # scheduling classes belong to the separate benchmark namespace.
+            require(source.count('!Installed.class') == 1, 'Missing sensor installation check')
             source = source.replace('LiveSort','EarlierSort').replace('!Installed.class','!LiveSort.Installed.class')
             (bench/'forge/EarlierSort.java').write_text(source,encoding='utf-8')
         else:
@@ -98,7 +105,7 @@ POLICY = ('policySkip','policyProbe','policyBackoff','policyResume','policySampl
 
 
 def extra_counter(key):
-    return (key.endswith(('Ns','Samples')) or key.startswith(('cost','wave','policy'))) and key not in (
+    return (key=='localLeads' or key.endswith(('Ns','Samples')) or key.startswith(('cost','wave','policy'))) and key not in (
         'costSampling','policy')
 
 
@@ -119,7 +126,7 @@ def checks(mode, scene, before, after, threads, pool, extra, where):
                 require(int(state['waveSamples'])==(int(state['batches'])+16)//17,where+' wave sampling')
             else:
                 require(all(int(state[k])==0 for k in SAMPLED),where+' unexpected detailed samples')
-        if mode in ('alpha6','serial'):
+        if mode == 'serial' or re.fullmatch(r'alpha[6-9]', mode):
             require(all(int(state[k])>=0 for k in POLICY),where+' missing scheduling counters')
             batches = int(state['batches'])
             require(int(state['policySamples'])==(batches+7)//8,where+' scheduling cadence')
@@ -173,7 +180,7 @@ def parse(text):
         return ns
 
     require(take('PTMODE')=='PTMODE,current,1' and take('PTWORLD')=='PTWORLD,0,0,0','Wrong world')
-    marker = re.fullmatch(r'PTSCALE,paired([56])',take('PTSCALE'))
+    marker = re.fullmatch(r'PTSCALE,paired([5-9])',take('PTSCALE'))
     require(marker is not None,'Unknown release')
     version = int(marker[1])
     previous(version)
@@ -232,6 +239,17 @@ def comparison(base,current,group):
 def compute(folder,dest):
     text = normalize(folder/'paired.log',SCENES)
     version,rows = parse(text)
+    if version >= 7:
+        for r in rows:
+            if r['mode'] == 'alpha6':
+                r['localLeads'] = 0
+            require(0 <= r['localLeads'] <= 2*r['batches'], 'Local prefix accounting')
+            if r['scene']!='turn256' or r['mode']=='serial':
+                require(r['localLeads']==0, 'Local prefix outside eligible group')
+    for directory in (folder, dest):
+        release = re.fullmatch(r'1\.1\.0-alpha\.(\d+)', directory.parent.name)
+        if release:
+            require(int(release[1]) == version, 'Archive directory and benchmark version differ')
     old,current,control = arms(version)
     windows = [dict(window=r['window'],**summarize([r])) for r in rows]
     totals,pairs = [],[]

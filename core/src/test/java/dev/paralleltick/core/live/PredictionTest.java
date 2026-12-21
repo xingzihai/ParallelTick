@@ -181,6 +181,20 @@ public final class PredictionTest {
 
     private static void dispatch() {
         var policy = new DispatchPolicy();
+        var medium = policy.group(256, 1);
+        medium.firstResult(false);
+        check(medium.prefix(31) == 0);
+        medium.firstResult(false);
+        check(medium.prefix(31) == 1 && medium.prefix(15) == 0);
+        for (int i = 0; i < 20; i++) medium.firstResult(false);
+        check(medium.prefix(16) == 2 && policy.group(256,20).prefix(31) == 0);
+        for (int i = 0; i < 12; i++) medium.firstResult(true);
+        check(medium.prefix(16) == 1);
+        for (int i = 0; i < 3; i++) medium.finish(i, 16, 0);
+        check(medium.prefix(31) == 0);
+        medium.firstResult(false);
+        medium.firstResult(false);
+        check(medium.finish(6,12,10) == DispatchPolicy.Event.RESUME && medium.prefix(31)==0);
         var lane = policy.group(384, 1);
         int tick = Integer.MAX_VALUE-1;
         check(lane == policy.group(511, 1));

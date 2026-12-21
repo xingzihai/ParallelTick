@@ -45,5 +45,6 @@ for mode in qa off detailed;do
     grep -q '^PT_QUIET isolatedBatches=0 settledBatches=0' "$out/$mode.log"
     grep -q "^PT_ADAPT checks=1024 live=$dispatch .*faults=0 mismatches=0" "$out/$mode.log"
     grep -q "^PT_ISOLATION checks=3072 live=$dispatch .*faults=0 mismatches=0" "$out/$mode.log"
-    grep -q 'All 14 required tests passed' "$out/$mode.log"
+    grep -q "^PT_WORKLOAD live=$dispatch checks=320 .*workload=done ticks=24/24" "$out/$mode.log"
+    grep -q "All $((8 + ${version##*.})) required tests passed" "$out/$mode.log"
 done

@@ -1,0 +1,19 @@
+CompatibilityTest passed
+FrameWindowTest passed
+PT_POLICY_TEST cases=4620 proofs=3990 wrap=true isolation=true recovery=true
+PT_COST_TEST phases=512 lanes=2 disabled=true
+PT_INCREMENTAL exhaustive=59049 sizes=511 reverse=true ties=true repairs=59068
+PT_RUNS cases=6132 lengths=511 run=8
+PT_BUDGET cases=960 exactCutoff=true
+PredictionTest passed (59049 pairs, sizes 2..512, 1/2/4/8 workers)
+ProbeTest passed
+SessionTest passed
+ShadowVerifierTest passed
+SnapshotCheckTest passed
+StableOrderTest passed (29160 permutations)
+PT_WORKLOAD_TEST windows=2 identity=true cadence=true saturation=true
+TimingsTest passed
+> Task :forge-1.20.1:performanceCheck
+> Task :forge-1.20.1:probePerformanceCheck
+> Task :forge-1.20.1:orderPerformanceCheck
+BUILD SUCCESSFUL in 47s
